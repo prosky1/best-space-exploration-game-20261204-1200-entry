@@ -1,21 +1,72 @@
 // HUD: resource figures, mission tracker, survey ring, the discovery log,
-// prompts, title and end screens. Maximized edition: larger type throughout.
+// prompts, title and end screens. Visual-max edition: glowing translucent
+// panels with corner accents, glossy resource bars, letter-spaced headers,
+// and a dramatic title treatment over a ringed world.
 import { CONFIG } from './config.js';
 
 function panel(ctx, x, y, w, h) {
-  ctx.fillStyle = 'rgba(8,14,28,0.85)';
-  ctx.strokeStyle = 'rgba(140,180,255,0.5)';
+  ctx.save();
+  ctx.shadowColor = 'rgba(120,180,255,0.30)';
+  ctx.shadowBlur = 14;
+  const fill = ctx.createLinearGradient(x, y, x, y + h);
+  fill.addColorStop(0, 'rgba(16,28,52,0.88)');
+  fill.addColorStop(1, 'rgba(6,10,24,0.88)');
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = 'rgba(150,190,255,0.55)';
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, 9);
   ctx.fill();
   ctx.stroke();
+  ctx.restore();
+  // Top highlight + corner accents for a machined-glass feel.
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.beginPath();
+  ctx.moveTo(x + 10, y + 1.5);
+  ctx.lineTo(x + w - 10, y + 1.5);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(160,210,255,0.8)';
+  ctx.lineWidth = 2;
+  const c = 9;
+  ctx.beginPath();
+  ctx.moveTo(x + 2, y + c);
+  ctx.lineTo(x + 2, y + 2);
+  ctx.lineTo(x + c, y + 2);
+  ctx.moveTo(x + w - c, y + 2);
+  ctx.lineTo(x + w - 2, y + 2);
+  ctx.lineTo(x + w - 2, y + c);
+  ctx.moveTo(x + w - 2, y + h - c);
+  ctx.lineTo(x + w - 2, y + h - 2);
+  ctx.lineTo(x + w - c, y + h - 2);
+  ctx.moveTo(x + c, y + h - 2);
+  ctx.lineTo(x + 2, y + h - 2);
+  ctx.lineTo(x + 2, y + h - c);
+  ctx.stroke();
+  ctx.lineWidth = 1;
 }
 
 function bar(ctx, x, y, w, h, frac, color) {
-  ctx.fillStyle = 'rgba(255,255,255,0.12)';
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, Math.max(0, Math.min(1, frac)) * w, h);
+  ctx.fillStyle = 'rgba(255,255,255,0.10)';
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, h / 2);
+  ctx.fill();
+  const fw = Math.max(0, Math.min(1, frac)) * w;
+  if (fw > 1) {
+    const grad = ctx.createLinearGradient(x, y, x, y + h);
+    grad.addColorStop(0, color);
+    grad.addColorStop(0.5, color);
+    grad.addColorStop(1, 'rgba(0,0,0,0.25)');
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.roundRect(x, y, fw, h, h / 2);
+    ctx.fill();
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(x, y, fw, h, h / 2);
+    ctx.fill();
+    // Gloss line along the top of the fill.
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.fillRect(x + 3, y + 1.5, Math.max(0, fw - 6), 1.6);
+  }
 }
 
 function drawSurveyRing(ctx, game, cx, cy) {
@@ -46,7 +97,9 @@ export function drawHud(ctx, game, w, h) {
   ctx.fillStyle = '#eaf2ff';
   ctx.font = 'bold 18px system-ui, sans-serif';
   ctx.textAlign = 'left';
+  try { ctx.letterSpacing = '2px'; } catch { /* older canvas */ }
   ctx.fillText('SV VELA DRIFTER', 28, 42);
+  try { ctx.letterSpacing = '0px'; } catch { /* older canvas */ }
   ctx.font = '14px system-ui, sans-serif';
   ctx.fillText(`⛽ Fuel ${Math.ceil(ship.fuel)} / ${ship.maxFuel}`, 28, 68);
   bar(ctx, 28, 75, 238, 9, ship.fuel / ship.maxFuel, ship.fuel < 20 ? '#ff5c5c' : '#ffd166');
@@ -85,7 +138,9 @@ export function drawHud(ctx, game, w, h) {
   panel(ctx, 14, h - logH - 14, 400, logH);
   ctx.fillStyle = '#8fd0ff';
   ctx.font = 'bold 13.5px system-ui, sans-serif';
+  try { ctx.letterSpacing = '1px'; } catch { /* older canvas */ }
   ctx.fillText(`📡 DISCOVERY LOG — ${discoveries} worlds catalogued`, 28, h - logH + 10);
+  try { ctx.letterSpacing = '0px'; } catch { /* older canvas */ }
   ctx.font = '12.5px system-ui, sans-serif';
   const shown = log.slice(-7);
   shown.forEach((line, i) => {
@@ -183,21 +238,109 @@ export function drawTitle(ctx, game, w, h) {
   grad.addColorStop(1, 'rgba(5,7,13,0.72)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
+  // Hero art: a great ringed world rising from the lower right, with a
+  // sweeping orbit line and a small moon — the Reach at a glance.
+  const hx = w * 0.86;
+  const hy = h * 1.02;
+  const hr = Math.min(w, h) * 0.42;
+  ctx.strokeStyle = 'rgba(140,180,255,0.16)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(w * 0.62, h * 0.78, w * 0.42, h * 0.2, -0.35, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  const heroAtm = ctx.createRadialGradient(hx, hy, hr * 0.85, hx, hy, hr * 1.3);
+  heroAtm.addColorStop(0, 'rgba(140,190,255,0)');
+  heroAtm.addColorStop(0.8, 'rgba(140,190,255,0.20)');
+  heroAtm.addColorStop(1, 'rgba(140,190,255,0)');
+  ctx.fillStyle = heroAtm;
+  ctx.beginPath();
+  ctx.arc(hx, hy, hr * 1.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(235,220,180,0.45)';
+  ctx.lineWidth = Math.max(4, hr * 0.07);
+  ctx.beginPath();
+  ctx.ellipse(hx, hy, hr * 1.8, hr * 0.5, -0.35, Math.PI, Math.PI * 2);
+  ctx.stroke();
+  const hero = ctx.createRadialGradient(hx - hr * 0.4, hy - hr * 0.45, 4, hx, hy, hr);
+  hero.addColorStop(0, '#cfe6ff');
+  hero.addColorStop(0.35, '#5b8fe0');
+  hero.addColorStop(0.75, '#2c4f9e');
+  hero.addColorStop(1, '#12244f');
+  ctx.fillStyle = hero;
+  ctx.beginPath();
+  ctx.arc(hx, hy, hr, 0, Math.PI * 2);
+  ctx.fill();
+  // Cloud bands + terminator on the hero world.
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(hx, hy, hr, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(255,255,255,0.20)';
+  for (let i = 0; i < 5; i++) {
+    const cy = hy - hr * 0.6 + i * hr * 0.3;
+    ctx.beginPath();
+    ctx.ellipse(hx - hr * 0.15 + i * 8, cy, hr * 0.55, hr * 0.07, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const heroTerm = ctx.createLinearGradient(hx - hr * 0.5, hy - hr * 0.5, hx + hr, hy + hr);
+  heroTerm.addColorStop(0, 'rgba(0,0,0,0)');
+  heroTerm.addColorStop(0.6, 'rgba(2,4,14,0.25)');
+  heroTerm.addColorStop(1, 'rgba(2,4,14,0.7)');
+  ctx.fillStyle = heroTerm;
+  ctx.fillRect(hx - hr, hy - hr, hr * 2, hr * 2);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(250,238,200,0.8)';
+  ctx.lineWidth = Math.max(4, hr * 0.07);
+  ctx.beginPath();
+  ctx.ellipse(hx, hy, hr * 1.8, hr * 0.5, -0.35, 0, Math.PI);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  // Small moon on the orbit line.
+  const moonA = -0.9 + Math.sin(game.t * 0.1) * 0.05;
+  const mx = w * 0.62 + Math.cos(moonA) * w * 0.42;
+  const my = h * 0.78 + Math.sin(moonA) * h * 0.2;
+  const moonG = ctx.createRadialGradient(mx - 3, my - 3, 1, mx, my, 9);
+  moonG.addColorStop(0, '#ffffff');
+  moonG.addColorStop(0.6, '#c9d4e6');
+  moonG.addColorStop(1, 'rgba(40,50,80,0.9)');
+  ctx.fillStyle = moonG;
+  ctx.beginPath();
+  ctx.arc(mx, my, 9, 0, Math.PI * 2);
+  ctx.fill();
+  // Vignette to seat the composition.
+  const vig = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.75);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.5)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, w, h);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#8fd0ff';
   ctx.font = 'bold 17px system-ui, sans-serif';
+  try { ctx.letterSpacing = '4px'; } catch { /* older canvas */ }
   ctx.fillText('A SURVEY OF THE HOLLOW REACH', w / 2, h / 2 - 150);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 76px system-ui, sans-serif';
+  try { ctx.letterSpacing = '0px'; } catch { /* older canvas */ }
+  // Gradient title with a soft glow.
+  ctx.save();
+  ctx.shadowColor = 'rgba(120,190,255,0.55)';
+  ctx.shadowBlur = 26;
+  const titleGrad = ctx.createLinearGradient(0, h / 2 - 150, 0, h / 2 - 60);
+  titleGrad.addColorStop(0, '#ffffff');
+  titleGrad.addColorStop(0.55, '#cfe6ff');
+  titleGrad.addColorStop(1, '#7fb2ff');
+  ctx.fillStyle = titleGrad;
+  ctx.font = 'bold 80px system-ui, sans-serif';
   ctx.fillText('VELA DRIFTER', w / 2, h / 2 - 84);
+  ctx.restore();
   ctx.font = '18px system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(220,235,255,0.92)';
+  ctx.fillStyle = 'rgba(220,235,255,0.95)';
   ctx.fillText('Fly. Scan. Land. Drive. Catalogue twelve star systems before your fuel runs dry.', w / 2, h / 2 - 40);
   ctx.font = '15px system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(200,220,255,0.78)';
+  ctx.fillStyle = 'rgba(200,220,255,0.82)';
   ctx.fillText('WASD thrust · F scan · J jump · L land · E collect · U upgrades', w / 2, h / 2 + 4);
   ctx.fillText('Goal: earn 900 survey credits. Watch the fuel gauge — the Reach is wide.', w / 2, h / 2 + 30);
-  ctx.fillStyle = '#ffd166';
+  const pulse = 0.75 + 0.25 * Math.sin(game.t * 2.4);
+  ctx.fillStyle = `rgba(255,209,102,${pulse.toFixed(2)})`;
   ctx.font = 'bold 22px system-ui, sans-serif';
   ctx.fillText('PRESS ENTER OR CLICK TO LAUNCH', w / 2, h / 2 + 102);
   ctx.textAlign = 'left';

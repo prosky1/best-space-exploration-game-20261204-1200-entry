@@ -62,7 +62,7 @@ export function buildWorld(rng) {
     const planetCount = rng.int(1, 3);
     for (let p = 0; p < planetCount; p++) {
       const kind = WORLD_KINDS[rng.int(0, WORLD_KINDS.length - 1)];
-      const radius = rng.range(26, 46);
+      const radius = rng.range(30, 52);
       planets.push({
         name: `${STAR_NAMES[i]} ${WORLD_SUFFIX[p]}`,
         kind: kind.kind,

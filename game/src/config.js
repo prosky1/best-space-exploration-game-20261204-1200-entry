@@ -3,7 +3,7 @@ export const CONFIG = {
   // World
   systemCount: 12,
   worldRadius: 2400,
-  starfieldCount: 340,
+  starfieldCount: 430,
   // Ship
   shipAccel: 140,
   shipDamping: 0.55,
