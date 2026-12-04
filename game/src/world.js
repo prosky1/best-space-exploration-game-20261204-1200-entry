@@ -1,0 +1,81 @@
+// The Hollow Reach: twelve star systems, each with worlds worth a survey.
+import { CONFIG } from './config.js';
+
+const STAR_NAMES = ['Vela', 'Ostra', 'Minnow', 'Hark', 'Tessel', 'Rook', 'Ilya', 'Bruma', 'Cinder', 'Sable', 'Ondine', 'Fallow'];
+const WORLD_SUFFIX = ['Prime', 'Minor', 'Reach', 'Deep', 'Verge', 'Spire', 'Shoal', 'Crown'];
+const WORLD_KINDS = [
+  { kind: 'ocean', color: '#2e7fd9', glow: '#7fd0ff', trait: 'global shallow seas' },
+  { kind: 'desert', color: '#d99a4e', glow: '#ffd9a0', trait: 'glass-dune basins' },
+  { kind: 'jungle', color: '#3fae6a', glow: '#a5ffb8', trait: 'canopy rivers' },
+  { kind: 'ice', color: '#bfe9ff', glow: '#ffffff', trait: 'fractured ice shelves' },
+  { kind: 'volcanic', color: '#e0563a', glow: '#ffb37f', trait: 'slow lava rivers' },
+  { kind: 'crystal', color: '#9a6ee0', glow: '#d8bfff', trait: 'quartz highlands' },
+];
+const FINDINGS = [
+  'glass fern colonies', 'a buried relay mast', 'singing basalt columns', 'fossil tide-lines',
+  'a warm brine spring', 'obsidian ring shards', 'lichen that glows at dusk', 'a hollowed mesa',
+  'amber storm deposits', 'a chain of sinkhole lakes', 'ironwood groves', 'a dormant geyser field',
+  'crystal chorus caves', 'magnetic sand ripples', 'a fallen survey beacon', 'pale coral terraces',
+];
+
+export function buildWorld(rng) {
+  const systems = [];
+  for (let i = 0; i < CONFIG.systemCount; i++) {
+    const angle = (i / CONFIG.systemCount) * Math.PI * 2 + rng.range(-0.2, 0.2);
+    const dist = rng.range(300, CONFIG.worldRadius);
+    const x = Math.cos(angle) * dist;
+    const y = Math.sin(angle) * dist;
+    const planets = [];
+    const planetCount = rng.int(1, 3);
+    for (let p = 0; p < planetCount; p++) {
+      const kind = WORLD_KINDS[rng.int(0, WORLD_KINDS.length - 1)];
+      planets.push({
+        name: `${STAR_NAMES[i]} ${WORLD_SUFFIX[p]}`,
+        kind: kind.kind,
+        color: kind.color,
+        glow: kind.glow,
+        trait: kind.trait,
+        orbit: 90 + p * 70 + rng.range(-12, 12),
+        radius: rng.range(14, 24),
+        phase: rng.range(0, Math.PI * 2),
+        scanned: false,
+        landed: false,
+        finding: FINDINGS[rng.int(0, FINDINGS.length - 1)],
+        x: 0, y: 0,
+      });
+    }
+    systems.push({
+      name: STAR_NAMES[i],
+      x, y,
+      starRadius: rng.range(10, 18),
+      starColor: rng.pick(['#ffd98a', '#ffb37f', '#bfe3ff', '#fff3c4']),
+      planets,
+      visited: false,
+      fuelCache: rng.chance(0.45),
+    });
+  }
+  return { systems };
+}
+
+export function planetPosition(system, planet, t) {
+  const a = planet.phase + t * 0.05;
+  planet.x = system.x + Math.cos(a) * planet.orbit;
+  planet.y = system.y + Math.sin(a) * planet.orbit;
+  return planet;
+}
+
+export function buildSurface(rng, planet) {
+  const sites = [];
+  for (let i = 0; i < CONFIG.sitesPerSurface; i++) {
+    sites.push({
+      x: rng.range(-900, 900),
+      y: rng.range(-520, 520),
+      kind: rng.pick(['sample', 'sample', 'relic', 'fuel', 'hazard']),
+      taken: false,
+      label: rng.pick(FINDINGS),
+    });
+  }
+  const rocks = [];
+  for (let i = 0; i < 40; i++) rocks.push({ x: rng.range(-1000, 1000), y: rng.range(-580, 580), r: rng.range(6, 26) });
+  return { planet, sites, rocks, width: 2000, height: 1160 };
+}
