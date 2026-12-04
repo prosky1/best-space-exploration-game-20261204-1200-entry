@@ -3,7 +3,7 @@ export const CONFIG = {
   // World
   systemCount: 12,
   worldRadius: 2400,
-  starfieldCount: 260,
+  starfieldCount: 340,
   // Ship
   shipAccel: 140,
   shipDamping: 0.55,
@@ -17,6 +17,7 @@ export const CONFIG = {
   startHull: 100,
   surveyValuePerWorld: 120,
   sampleValue: 18,
+  relicValue: 60,
   // Scanning
   scanRange: 320,
   scanTime: 2.4,
@@ -26,6 +27,21 @@ export const CONFIG = {
   sitesPerSurface: 6,
   // Goal: catalogue discoveries worth this many survey credits
   surveyGoal: 900,
-  // Upgrades (bought with credits at a visited starport-less beacon)
-  upgradeCost: { tank: 150, scanner: 150, thruster: 150, plating: 150 },
+  // Upgrades: two tiers each, bought with credits at the shipyard beacon.
+  // Tier 1 / tier 2 costs per system.
+  upgradeCost: {
+    tank: [150, 260],
+    scanner: [150, 260],
+    thruster: [150, 260],
+    plating: [150, 260],
+  },
+  upgradeTierMax: 2,
+  // Random space events: a new one may trigger inside this window (seconds)
+  eventMinGap: 40,
+  eventMaxGap: 85,
+  salvageCredits: 50,
+  cometCredits: 40,
+  flareHullDamage: 5,
+  // Contracts: bonus paid when the current contract completes
+  contractBonus: 75,
 };

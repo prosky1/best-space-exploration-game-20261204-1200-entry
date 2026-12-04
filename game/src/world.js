@@ -1,4 +1,6 @@
 // The Hollow Reach: twelve star systems, each with worlds worth a survey.
+// Maximized edition: bigger worlds with moons and rings, asteroid belts,
+// cratered surfaces with distant mountain silhouettes.
 import { CONFIG } from './config.js';
 
 const STAR_NAMES = ['Vela', 'Ostra', 'Minnow', 'Hark', 'Tessel', 'Rook', 'Ilya', 'Bruma', 'Cinder', 'Sable', 'Ondine', 'Fallow'];
@@ -18,6 +20,37 @@ const FINDINGS = [
   'crystal chorus caves', 'magnetic sand ripples', 'a fallen survey beacon', 'pale coral terraces',
 ];
 
+function buildMoons(rng, planetRadius) {
+  const count = rng.chance(0.45) ? rng.int(1, 2) : 0;
+  const moons = [];
+  for (let m = 0; m < count; m++) {
+    moons.push({
+      orbit: planetRadius + rng.range(16, 30) + m * 18,
+      radius: rng.range(4, 8),
+      phase: rng.range(0, Math.PI * 2),
+      speed: rng.range(0.35, 0.8),
+      color: rng.pick(['#c9d4e6', '#e6d9c9', '#aebfd6', '#d9c9e6']),
+    });
+  }
+  return moons;
+}
+
+function buildBelt(rng) {
+  if (!rng.chance(0.55)) return null;
+  const rocks = [];
+  const count = rng.int(26, 44);
+  for (let i = 0; i < count; i++) {
+    rocks.push({
+      angle: rng.range(0, Math.PI * 2),
+      jitter: rng.range(-16, 16),
+      size: rng.range(2.5, 6.5),
+      shade: rng.range(0.35, 0.85),
+      spin: rng.range(0, Math.PI * 2),
+    });
+  }
+  return { radius: rng.range(230, 330), rocks };
+}
+
 export function buildWorld(rng) {
   const systems = [];
   for (let i = 0; i < CONFIG.systemCount; i++) {
@@ -29,17 +62,21 @@ export function buildWorld(rng) {
     const planetCount = rng.int(1, 3);
     for (let p = 0; p < planetCount; p++) {
       const kind = WORLD_KINDS[rng.int(0, WORLD_KINDS.length - 1)];
+      const radius = rng.range(26, 46);
       planets.push({
         name: `${STAR_NAMES[i]} ${WORLD_SUFFIX[p]}`,
         kind: kind.kind,
         color: kind.color,
         glow: kind.glow,
         trait: kind.trait,
-        orbit: 90 + p * 70 + rng.range(-12, 12),
-        radius: rng.range(14, 24),
+        orbit: 110 + p * 90 + rng.range(-14, 14),
+        radius,
         phase: rng.range(0, Math.PI * 2),
         scanned: false,
         landed: false,
+        ring: rng.chance(0.35),
+        moons: buildMoons(rng, radius),
+        textureSeed: Math.floor(rng.range(1, 100000)),
         finding: FINDINGS[rng.int(0, FINDINGS.length - 1)],
         x: 0, y: 0,
       });
@@ -47,9 +84,10 @@ export function buildWorld(rng) {
     systems.push({
       name: STAR_NAMES[i],
       x, y,
-      starRadius: rng.range(10, 18),
+      starRadius: rng.range(14, 24),
       starColor: rng.pick(['#ffd98a', '#ffb37f', '#bfe3ff', '#fff3c4']),
       planets,
+      belt: buildBelt(rng),
       visited: false,
       fuelCache: rng.chance(0.45),
     });
@@ -64,6 +102,11 @@ export function planetPosition(system, planet, t) {
   return planet;
 }
 
+export function moonPosition(planet, moon, t) {
+  const a = moon.phase + t * moon.speed;
+  return { x: planet.x + Math.cos(a) * moon.orbit, y: planet.y + Math.sin(a) * moon.orbit * 0.82 };
+}
+
 export function buildSurface(rng, planet) {
   const sites = [];
   for (let i = 0; i < CONFIG.sitesPerSurface; i++) {
@@ -76,6 +119,12 @@ export function buildSurface(rng, planet) {
     });
   }
   const rocks = [];
-  for (let i = 0; i < 40; i++) rocks.push({ x: rng.range(-1000, 1000), y: rng.range(-580, 580), r: rng.range(6, 26) });
-  return { planet, sites, rocks, width: 2000, height: 1160 };
+  for (let i = 0; i < 46; i++) rocks.push({ x: rng.range(-1000, 1000), y: rng.range(-580, 580), r: rng.range(7, 30) });
+  const craters = [];
+  for (let i = 0; i < 10; i++) craters.push({ x: rng.range(-1000, 1000), y: rng.range(-580, 580), r: rng.range(28, 74) });
+  const speckles = [];
+  for (let i = 0; i < 420; i++) speckles.push({ x: rng.range(-1000, 1000), y: rng.range(-580, 580), r: rng.range(1, 3.4), dark: rng.chance(0.6) });
+  const mountains = [];
+  for (let i = 0; i < 14; i++) mountains.push({ x: -1100 + i * 165 + rng.range(-40, 40), h: rng.range(60, 150), w: rng.range(120, 220) });
+  return { planet, sites, rocks, craters, speckles, mountains, width: 2000, height: 1160 };
 }
