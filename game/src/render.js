@@ -5,6 +5,22 @@ import { planetPosition } from './world.js';
 export function drawStarfield(ctx, stars, cam, w, h) {
   ctx.fillStyle = '#05070d';
   ctx.fillRect(0, 0, w, h);
+  // Faint nebula wash so deep space reads as a place, not a void.
+  const nebulae = [
+    { x: 600, y: 300, r: 420, color: 'rgba(70,40,140,0.16)' },
+    { x: 2400, y: 1200, r: 520, color: 'rgba(20,90,140,0.14)' },
+    { x: 1400, y: 2400, r: 460, color: 'rgba(140,50,80,0.10)' },
+    { x: -800, y: 1600, r: 480, color: 'rgba(30,110,110,0.12)' },
+  ];
+  for (const neb of nebulae) {
+    const px = neb.x - cam.x * 0.08;
+    const py = neb.y - cam.y * 0.08;
+    const grad = ctx.createRadialGradient(px, py, 0, px, py, neb.r);
+    grad.addColorStop(0, neb.color);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(px - neb.r, py - neb.r, neb.r * 2, neb.r * 2);
+  }
   for (const s of stars) {
     const px = ((s.x - cam.x * s.parallax) % (w + 40) + w + 40) % (w + 40) - 20;
     const py = ((s.y - cam.y * s.parallax) % (h + 40) + h + 40) % (h + 40) - 20;
