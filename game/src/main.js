@@ -10,7 +10,7 @@ import { createInput } from './input.js';
 import { buildWorld, buildSurface, planetPosition } from './world.js';
 import { createShip, updateShip, jumpCost, nearestSystem } from './ship.js';
 import { createRover, updateRover, siteAt } from './rover.js';
-import { drawStarfield, drawSpace, drawSurface, drawMinimap } from './render.js';
+import { drawStarfield, drawSpace, drawSurface, drawMinimap, drawVignette } from './render.js';
 import { drawHud, drawJumpPicker, drawUpgradeMenu, drawTitle, drawEnd } from './hud.js';
 import { createAudio } from './audio.js';
 
@@ -27,7 +27,7 @@ function newVoyage() {
   const world = buildWorld(rng);
   const stars = [];
   for (let i = 0; i < CONFIG.starfieldCount; i++) {
-    stars.push({ x: rng.range(0, 4000), y: rng.range(0, 3000), size: rng.range(1, 2.6), alpha: rng.range(0.25, 0.95), parallax: rng.range(0.05, 0.3) });
+    stars.push({ x: rng.range(0, 4000), y: rng.range(0, 3000), size: rng.range(1, 2.6), alpha: rng.range(0.25, 0.95), parallax: rng.range(0.03, 0.3) });
   }
   const start = world.systems[0];
   const ship = createShip();
@@ -125,7 +125,9 @@ function missionProgress(kind, payload) {
 // --- Particles -------------------------------------------------------------
 function spawnParticle(x, y, vx, vy, life, size, color) {
   if (game.particles.length > 420) game.particles.shift();
-  game.particles.push({ x, y, vx, vy, life, maxLife: life, size, color });
+  // Visual depth (0 far … 1 near): render scales size/alpha by it.
+  const z = game.rng ? game.rng.range(0.25, 1) : 0.7;
+  game.particles.push({ x, y, vx, vy, life, maxLife: life, size, color, z });
 }
 
 function updateParticles(dt) {
@@ -509,6 +511,7 @@ function draw(w, h) {
     drawSpace(ctx, game, w, h);
     drawMinimap(ctx, game, w);
   }
+  drawVignette(ctx, w, h);
   drawHud(ctx, game, w, h);
   if (game.mode === 'jump') drawJumpPicker(ctx, game, w, h);
   if (game.mode === 'upgrades') drawUpgradeMenu(ctx, game, w, h);
@@ -547,6 +550,7 @@ function stageShot(kind) {
   const sys = game.world.systems[3];
   sys.visited = true;
   sys.planets.forEach((p, i) => { if (i < 2) { p.scanned = true; } });
+  sys.planets[0].ring = true; // ringed world for the mid-scan cover shot
   planetPosition(sys, sys.planets[0], game.t);
   // Ship parked inside scan range of the first world, mid-scan for the cover shot.
   game.ship.x = sys.planets[0].x - 190;

@@ -4,6 +4,11 @@
 // stars with glow halos, foreground space dust, specular planet highlights,
 // slow-drifting cloud decks, a dramatic triple scan beam with a surface
 // sweep, nav-lit ship, gradient skies over the surface, glowing HUD panels.
+// 3D-polish edition: spherical planet shading (curved terminator, ring and
+// cloud shadows, rim light), consistent upper-left lighting with cast
+// shadows on ship/rover/lander/rocks, five parallax layers, atmospheric
+// mountain ranges, volumetric scan beam, depth-scaled particles, jump
+// shockwave + radial distortion, and a photographic vignette.
 import { CONFIG } from './config.js';
 import { planetPosition, moonPosition } from './world.js';
 
@@ -17,15 +22,19 @@ function hash(n) {
   return x - Math.floor(x);
 }
 
-// Foreground space dust: faint motes drifting past the camera, so flight
-// reads as motion even between stars. Precomputed once, wrapped on screen.
+// Foreground space dust in two depth sheets: a slow mid sheet (parallax
+// 0.5, small faint motes) and a near sheet (0.9, bigger brighter motes)
+// rushing past the camera, so flight reads as true depth between stars.
+// Precomputed once, wrapped on screen.
 const DUST = [];
-for (let i = 0; i < 80; i++) {
+for (let i = 0; i < 110; i++) {
+  const near = i >= 55;
   DUST.push({
     x: hash(i * 3.7 + 1) * 4000,
     y: hash(i * 9.1 + 2) * 3000,
-    r: 0.7 + hash(i * 5.3 + 3) * 1.7,
-    par: 0.45 + hash(i * 7.7 + 4) * 0.35,
+    r: near ? 1.4 + hash(i * 5.3 + 3) * 1.9 : 0.6 + hash(i * 5.3 + 3) * 1.1,
+    par: near ? 0.9 : 0.5,
+    alpha: near ? 0.30 : 0.13,
     drift: hash(i * 11.3 + 5) * Math.PI * 2,
   });
 }
@@ -116,13 +125,13 @@ export function drawStarfield(ctx, stars, cam, w, h, t) {
       ctx.fillRect(px + s.size * 0.35, py - s.size * 1.6, 1, s.size * 4.2);
     }
   }
-  // Foreground dust motes, drifting slowly with time.
+  // Foreground dust motes in two parallax sheets (mid 0.5, near 0.9).
   for (const d of DUST) {
     const dx = d.x + Math.sin(t * 0.12 + d.drift) * 14;
     const dy = d.y + Math.cos(t * 0.09 + d.drift) * 10;
     const px = ((dx - cam.x * d.par) % (w + 30) + w + 30) % (w + 30) - 15;
     const py = ((dy - cam.y * d.par) % (h + 30) + h + 30) % (h + 30) - 15;
-    ctx.fillStyle = 'rgba(190,210,240,0.16)';
+    ctx.fillStyle = `rgba(190,210,240,${d.alpha.toFixed(2)})`;
     ctx.beginPath();
     ctx.arc(px, py, d.r, 0, Math.PI * 2);
     ctx.fill();
@@ -143,12 +152,29 @@ function drawBelt(ctx, system, sp, t) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(rock.spin + t * 0.05);
-    ctx.fillStyle = `rgba(${150 + rock.shade * 60},${140 + rock.shade * 50},${120 + rock.shade * 40},0.9)`;
+    const s = rock.size;
+    // Cast shadow down-right, away from the upper-left light.
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.beginPath();
-    ctx.moveTo(-rock.size, 0);
-    ctx.lineTo(-rock.size * 0.3, -rock.size * 0.8);
-    ctx.lineTo(rock.size * 0.9, -rock.size * 0.3);
-    ctx.lineTo(rock.size * 0.5, rock.size * 0.8);
+    ctx.ellipse(s * 0.45, s * 0.55, s * 1.05, s * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Two-sided shading: lit facet toward the light, dark facet away.
+    const lit = `rgba(${185 + rock.shade * 55},${172 + rock.shade * 48},${148 + rock.shade * 40},0.95)`;
+    const dark = `rgba(${82 + rock.shade * 30},${76 + rock.shade * 26},${66 + rock.shade * 20},0.95)`;
+    ctx.fillStyle = dark;
+    ctx.beginPath();
+    ctx.moveTo(-s, 0);
+    ctx.lineTo(-s * 0.3, -s * 0.8);
+    ctx.lineTo(s * 0.9, -s * 0.3);
+    ctx.lineTo(s * 0.5, s * 0.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = lit;
+    ctx.beginPath();
+    ctx.moveTo(-s, 0);
+    ctx.lineTo(-s * 0.3, -s * 0.8);
+    ctx.lineTo(s * 0.35, -s * 0.15);
+    ctx.lineTo(-s * 0.15, s * 0.35);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -287,22 +313,64 @@ function drawPlanetTexture(ctx, planet, px, py, t) {
       ctx.fillRect(cx - 5, cy - 1, 10, 2);
     }
   }
-  // Terminator: smooth five-stop falloff into the night side, lower right.
-  const term = ctx.createLinearGradient(px - r * 0.6, py - r * 0.6, px + r * 1.05, py + r * 1.05);
+  // Cloud shadows: soft dark ellipses offset down-right of each cloud bank
+  // (same drift law as the ocean/jungle decks) so clouds float above the
+  // surface instead of lying flat on it.
+  if (planet.kind === 'ocean' || planet.kind === 'jungle') {
+    const n = planet.kind === 'ocean' ? 6 : 4;
+    const seedOff = planet.kind === 'ocean' ? 7 : 19;
+    const seedY = planet.kind === 'ocean' ? 13 : 23;
+    const speed = planet.kind === 'ocean' ? 2.2 : 1.6;
+    const step = planet.kind === 'ocean' ? 0.5 : 0.4;
+    ctx.fillStyle = 'rgba(0,0,30,0.20)';
+    for (let i = 0; i < n; i++) {
+      const span = r * 2.6;
+      const cx = px - r * 1.3 + ((hash(seed + i * seedOff) * span + t * (speed + i * step)) % span) + r * 0.10;
+      const cy = py - r * 0.62 + hash(seed + i * seedY) * r * 1.24 + r * 0.12;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, r * 0.34, r * 0.085, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Spherical shading. Light from the upper left: a radial gradient offset
+  // toward the light bows the day/night boundary into a curve, and a
+  // clipped ellipse arc darkens the night side past the terminator.
+  const term = ctx.createRadialGradient(px - r * 0.85, py - r * 0.85, r * 0.1, px - r * 0.35, py - r * 0.35, r * 1.9);
   term.addColorStop(0, 'rgba(0,0,0,0)');
-  term.addColorStop(0.42, 'rgba(0,0,0,0.03)');
-  term.addColorStop(0.64, 'rgba(2,4,14,0.18)');
-  term.addColorStop(0.84, 'rgba(2,4,14,0.42)');
-  term.addColorStop(1, 'rgba(2,4,14,0.68)');
+  term.addColorStop(0.45, 'rgba(0,0,0,0.02)');
+  term.addColorStop(0.68, 'rgba(2,4,14,0.16)');
+  term.addColorStop(0.86, 'rgba(2,4,14,0.40)');
+  term.addColorStop(1, 'rgba(2,4,14,0.66)');
   ctx.fillStyle = term;
   ctx.fillRect(px - r, py - r, r * 2, r * 2);
-  // Specular sheen: a soft highlight where the starlight catches the limb.
-  const spec = ctx.createRadialGradient(px - r * 0.42, py - r * 0.42, 0, px - r * 0.42, py - r * 0.42, r * 0.55);
-  spec.addColorStop(0, 'rgba(255,255,255,0.34)');
-  spec.addColorStop(0.5, 'rgba(255,255,255,0.10)');
+  // Night side beyond the terminator ellipse (rotated to the light axis).
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.rotate(Math.PI / 4);
+  ctx.fillStyle = 'rgba(2,4,16,0.34)';
+  ctx.beginPath();
+  ctx.ellipse(r * 0.30, 0, r * 0.82, r * 1.05, 0, -Math.PI / 2, Math.PI / 2);
+  ctx.fill();
+  ctx.restore();
+  // Sharp specular point where the starlight glints off the upper-left limb.
+  const spec = ctx.createRadialGradient(px - r * 0.46, py - r * 0.46, 0, px - r * 0.46, py - r * 0.46, r * 0.42);
+  spec.addColorStop(0, 'rgba(255,255,255,0.55)');
+  spec.addColorStop(0.35, 'rgba(255,255,255,0.16)');
   spec.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = spec;
   ctx.fillRect(px - r, py - r, r * 2, r * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.beginPath();
+  ctx.arc(px - r * 0.48, py - r * 0.48, Math.max(1.6, r * 0.05), 0, Math.PI * 2);
+  ctx.fill();
+  // Rim light: a thin bright crescent hugging the dark limb (lower right),
+  // as if the atmosphere is scattering the star's edge light.
+  ctx.strokeStyle = planet.glow + 'aa';
+  ctx.lineWidth = Math.max(1.5, r * 0.045);
+  ctx.beginPath();
+  ctx.arc(px, py, r * 0.965, Math.PI * 0.05, Math.PI * 0.55);
+  ctx.stroke();
+  ctx.lineWidth = 1;
   ctx.restore();
 }
 
@@ -335,6 +403,19 @@ function drawPlanet(ctx, planet, pp, t) {
   ctx.arc(pp.x, pp.y, r, 0, Math.PI * 2);
   ctx.fill();
   drawPlanetTexture(ctx, planet, pp.x, pp.y, t);
+  // Ring shadow: the front ring casts a dark band across the planet's face.
+  if (planet.ring) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(pp.x, pp.y, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(0,0,20,0.30)';
+    ctx.lineWidth = Math.max(3, r * 0.14);
+    ctx.beginPath();
+    ctx.ellipse(pp.x + r * 0.06, pp.y + r * 0.10, r * 1.85, r * 0.52, -0.35, 0, Math.PI);
+    ctx.stroke();
+    ctx.restore();
+  }
   // Ring front half
   if (planet.ring) {
     ctx.strokeStyle = 'rgba(245,232,190,0.85)';
@@ -356,6 +437,18 @@ function drawPlanet(ctx, planet, pp, t) {
     ctx.beginPath();
     ctx.arc(ms.x, ms.y, moon.radius, 0, Math.PI * 2);
     ctx.fill();
+    // Mini terminator: the moon's night side falls away lower-right.
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(ms.x, ms.y, moon.radius, 0, Math.PI * 2);
+    ctx.clip();
+    const mTerm = ctx.createLinearGradient(ms.x - moon.radius * 0.5, ms.y - moon.radius * 0.5, ms.x + moon.radius, ms.y + moon.radius);
+    mTerm.addColorStop(0.35, 'rgba(0,0,0,0)');
+    mTerm.addColorStop(0.75, 'rgba(2,4,14,0.35)');
+    mTerm.addColorStop(1, 'rgba(2,4,14,0.62)');
+    ctx.fillStyle = mTerm;
+    ctx.fillRect(ms.x - moon.radius, ms.y - moon.radius, moon.radius * 2, moon.radius * 2);
+    ctx.restore();
   }
 }
 
@@ -422,6 +515,20 @@ export function drawSpace(ctx, game, w, h) {
     const sp = toScreen(cam, w, h, ship.x, ship.y);
     const pp = toScreen(cam, w, h, planet.x, planet.y);
     const flicker = 0.85 + 0.15 * Math.sin(t * 22);
+    // Volumetric halo: a wide, soft glow column around the beam so it
+    // reads as light scattered through space, not a flat line.
+    const halo = ctx.createLinearGradient(sp.x, sp.y, pp.x, pp.y);
+    halo.addColorStop(0, `rgba(160,225,255,${(0.10 * flicker).toFixed(2)})`);
+    halo.addColorStop(0.5, `rgba(140,210,255,${(0.06 * flicker).toFixed(2)})`);
+    halo.addColorStop(1, 'rgba(120,200,255,0)');
+    ctx.strokeStyle = halo;
+    ctx.lineWidth = 34;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sp.x, sp.y);
+    ctx.lineTo(pp.x, pp.y);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
     const beamLayers = [
       { width: 11, alpha: 0.16 },
       { width: 5, alpha: 0.42 },
@@ -558,9 +665,13 @@ function drawParticles(ctx, game, w, h) {
   for (const pt of game.particles) {
     const p = toScreen(game.cam, w, h, pt.x, pt.y);
     const a = Math.max(0, pt.life / pt.maxLife);
-    ctx.fillStyle = pt.color.replace('A', a.toFixed(2));
+    // Depth scale: near particles (z → 1) render bigger and brighter,
+    // far ones smaller and dimmer — a cheap z-buffer for the particle field.
+    const z = pt.z ?? 0.7;
+    const depth = 0.55 + z * 0.85;
+    ctx.fillStyle = pt.color.replace('A', (a * (0.45 + z * 0.55)).toFixed(2));
     ctx.beginPath();
-    ctx.arc(p.x, p.y, pt.size * a + 0.5, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, (pt.size * a + 0.5) * depth, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -584,6 +695,28 @@ function drawJumpStreaks(ctx, game, w, h) {
   ctx.beginPath();
   ctx.arc(p.x, p.y, 60 + (1 - fade) * 160, 0, Math.PI * 2);
   ctx.fill();
+  // Shockwave ring expanding outward as the jump flash decays.
+  const shockR = 40 + (1 - fade) * 340;
+  ctx.strokeStyle = `rgba(190,230,255,${(0.75 * fade).toFixed(2)})`;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, shockR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = `rgba(150,210,255,${(0.35 * fade).toFixed(2)})`;
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, shockR * 0.82, 0, Math.PI * 2);
+  ctx.stroke();
+  // Radial distortion: concentric lens rings that brighten toward the
+  // centre, selling the space-bending feel of the jump.
+  for (let i = 0; i < 4; i++) {
+    const rr = shockR * (0.35 + i * 0.18);
+    ctx.strokeStyle = `rgba(220,245,255,${(0.20 * fade * (1 - i * 0.18)).toFixed(2)})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   ctx.restore();
   ctx.lineWidth = 1;
 }
@@ -618,6 +751,20 @@ function drawShip(ctx, game, w, h) {
     ctx.closePath();
     ctx.fill();
   }
+  // Drop shadow: a soft hull silhouette offset down-right (light from the
+  // upper left). It stretches further back while thrusting, as if the
+  // ship lifts off its own shadow under power.
+  const shadowBack = ship.thrusting ? 5.5 : 3.2;
+  ctx.save();
+  ctx.translate(shadowBack, 4.2);
+  const shadowGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, 26);
+  shadowGrad.addColorStop(0, 'rgba(0,0,10,0.42)');
+  shadowGrad.addColorStop(1, 'rgba(0,0,10,0)');
+  ctx.fillStyle = shadowGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 26, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
   // Hull: a survey dart with a sensor dome — the Vela Drifter silhouette
   const hull = ctx.createLinearGradient(0, -10, 0, 10);
   hull.addColorStop(0, '#f4f9ff');
@@ -634,6 +781,22 @@ function drawShip(ctx, game, w, h) {
   ctx.closePath();
   ctx.fill();
   ctx.strokeStyle = 'rgba(30,50,90,0.5)';
+  ctx.stroke();
+  // Rim light along the upper-left hull edge + a bevel highlight inside it,
+  // so the hull reads as a raised metal body, not a flat cut-out.
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(20, 0);
+  ctx.lineTo(3, -10);
+  ctx.lineTo(-13, -8);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(17, -0.5);
+  ctx.lineTo(3, -8.2);
+  ctx.lineTo(-10, -6.4);
   ctx.stroke();
   // Panel lines and a survey stripe.
   ctx.strokeStyle = 'rgba(50,80,130,0.35)';
@@ -754,18 +917,43 @@ export function drawSurface(ctx, game, w, h) {
   ctx.beginPath();
   ctx.arc(skyPlanetX, skyPlanetY, skyR * 1.35, 0, Math.PI * 2);
   ctx.fill();
-  // Distant mountain silhouettes (parallax band along the top)
-  ctx.fillStyle = 'rgba(0,0,0,0.30)';
-  ctx.beginPath();
-  ctx.moveTo(0, 150);
-  for (const m of surface.mountains) {
-    const mx = ((m.x - cam.x * 0.25) % (w + 400) + w + 400) % (w + 400) - 200;
-    ctx.lineTo(mx, 150 - m.h * 0.55);
-    ctx.lineTo(mx + m.w / 2, 150);
+  // Three mountain ranges in atmospheric perspective: the farther the
+  // range, the bluer and paler it sits (parallax 0.15 / 0.25 / 0.4),
+  // each with a lit upper-left slope and a shadowed lower-right slope.
+  const ranges = [
+    { par: 0.15, hScale: 0.85, lift: 0.0, lit: 'rgba(110,130,190,0.34)', dark: 'rgba(70,85,150,0.34)' },
+    { par: 0.25, hScale: 0.68, lift: 0.08, lit: 'rgba(60,70,110,0.42)', dark: 'rgba(25,30,60,0.42)' },
+    { par: 0.40, hScale: 0.52, lift: 0.16, lit: 'rgba(30,32,52,0.52)', dark: 'rgba(8,8,20,0.52)' },
+  ];
+  for (const range of ranges) {
+    for (const m of surface.mountains) {
+      const mx = ((m.x - cam.x * range.par) % (w + 400) + w + 400) % (w + 400) - 200;
+      const peakY = 150 - m.h * range.hScale - range.lift * 40;
+      const midX = mx + m.w / 2;
+      // Shadowed (right) slope first, then the lit (left) slope over it.
+      ctx.fillStyle = range.dark;
+      ctx.beginPath();
+      ctx.moveTo(midX, peakY);
+      ctx.lineTo(midX + m.w / 2, 150);
+      ctx.lineTo(midX, 150);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = range.lit;
+      ctx.beginPath();
+      ctx.moveTo(mx, 150);
+      ctx.lineTo(midX, peakY);
+      ctx.lineTo(midX, 150);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
-  ctx.lineTo(w, 150);
-  ctx.closePath();
-  ctx.fill();
+  // Horizon fog: a soft gradient band where the ranges meet the ground.
+  const fog = ctx.createLinearGradient(0, 96, 0, 196);
+  fog.addColorStop(0, 'rgba(190,205,240,0)');
+  fog.addColorStop(0.55, 'rgba(190,205,240,0.20)');
+  fog.addColorStop(1, 'rgba(190,205,240,0)');
+  ctx.fillStyle = fog;
+  ctx.fillRect(0, 96, w, 100);
   // Broad soft terrain blotches for ground variation.
   surface.speckles.forEach((s, i) => {
     if (i % 31 !== 0) return;
@@ -788,20 +976,31 @@ export function drawSurface(ctx, game, w, h) {
     ctx.arc(p.x, p.y, s.r, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Craters: dark bowl, bright rim
+  // Craters: bowl shaded as a real depression — the inner wall facing the
+  // upper-left light is bright, the far wall falls into deep shadow, and
+  // the rim throws a soft cast shadow down-right.
   for (const c of surface.craters) {
     const p = toScreen(cam, w, h, c.x, c.y);
     if (p.x < -120 || p.x > w + 120 || p.y < -120 || p.y > h + 120) continue;
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    const bowl = ctx.createRadialGradient(p.x - c.r * 0.45, p.y - c.r * 0.45, c.r * 0.1, p.x, p.y, c.r);
+    bowl.addColorStop(0, 'rgba(255,255,255,0.14)');
+    bowl.addColorStop(0.55, 'rgba(0,0,0,0.10)');
+    bowl.addColorStop(1, 'rgba(0,0,0,0.34)');
+    ctx.fillStyle = bowl;
     ctx.beginPath();
     ctx.arc(p.x, p.y, c.r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.20)';
-    ctx.lineWidth = 3;
+    // Inner shadow crescent on the lower-right wall.
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath();
+    ctx.arc(p.x + c.r * 0.18, p.y + c.r * 0.18, c.r * 0.78, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.30)';
+    ctx.lineWidth = 3.5;
     ctx.beginPath();
     ctx.arc(p.x, p.y, c.r, Math.PI * 0.9, Math.PI * 1.7);
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(0,0,0,0.30)';
+    ctx.strokeStyle = 'rgba(0,0,0,0.38)';
     ctx.beginPath();
     ctx.arc(p.x, p.y, c.r, Math.PI * 0.05, Math.PI * 0.8);
     ctx.stroke();
@@ -810,9 +1009,10 @@ export function drawSurface(ctx, game, w, h) {
   for (const rock of surface.rocks) {
     const p = toScreen(cam, w, h, rock.x, rock.y);
     if (p.x < -60 || p.x > w + 60 || p.y < -60 || p.y > h + 60) continue;
-    ctx.fillStyle = 'rgba(0,0,0,0.30)';
+    // Long cast shadow stretching down-right, away from the light.
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
     ctx.beginPath();
-    ctx.ellipse(p.x + rock.r * 0.3, p.y + rock.r * 0.45, rock.r * 1.05, rock.r * 0.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(p.x + rock.r * 0.85, p.y + rock.r * 0.6, rock.r * 1.7, rock.r * 0.5, 0.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = 'rgba(30,30,40,0.55)';
     ctx.beginPath();
@@ -876,9 +1076,13 @@ export function drawSurface(ctx, game, w, h) {
     ctx.fillText(label, p.x, p.y - pulse - 10);
   }
   drawParticles(ctx, game, w, h);
-  // Lander: soft ground shadow, body, legs, dish, blinking beacon
+  // Lander: long cast shadow stretching down-right, body, legs, dish, beacon
   const lp = toScreen(cam, w, h, 0, 0);
-  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillStyle = 'rgba(0,0,0,0.30)';
+  ctx.beginPath();
+  ctx.ellipse(lp.x + 34, lp.y + 38, 78, 16, 0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.20)';
   ctx.beginPath();
   ctx.ellipse(lp.x + 6, lp.y + 30, 52, 14, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -898,6 +1102,14 @@ export function drawSurface(ctx, game, w, h) {
   ctx.beginPath();
   ctx.roundRect(lp.x - 34, lp.y - 22, 68, 38, 6);
   ctx.fill();
+  // Rim light along the lander's top edge.
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(lp.x - 30, lp.y - 21);
+  ctx.lineTo(lp.x + 30, lp.y - 21);
+  ctx.stroke();
+  ctx.lineWidth = 1;
   ctx.fillStyle = '#3a6fd8';
   ctx.fillRect(lp.x - 34, lp.y - 22, 68, 10);
   ctx.fillStyle = '#22314d';
@@ -937,7 +1149,12 @@ export function drawSurface(ctx, game, w, h) {
   ctx.fillText('LANDER — return here to lift off (E)', lp.x, lp.y + 52);
   // Rover, bigger, with mast camera and spinning wheel spokes
   const rp = toScreen(cam, w, h, rover.x, rover.y);
-  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  // Long cast shadow down-right + a tight contact shadow under the body.
+  ctx.fillStyle = 'rgba(0,0,0,0.26)';
+  ctx.beginPath();
+  ctx.ellipse(rp.x + 16, rp.y + 15, 38, 10, 0.45, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
   ctx.beginPath();
   ctx.ellipse(rp.x + 3, rp.y + 10, 24, 8, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -968,6 +1185,14 @@ export function drawSurface(ctx, game, w, h) {
   ctx.beginPath();
   ctx.roundRect(-13, -9, 26, 18, 3);
   ctx.fill();
+  // Rim light on the rover's sunward edge.
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(-11, -8.5);
+  ctx.lineTo(11, -8.5);
+  ctx.stroke();
+  ctx.lineWidth = 1;
   ctx.fillStyle = '#ff8a5c';
   ctx.fillRect(2, -3.5, 9, 7);
   ctx.fillStyle = '#3a6fd8';
@@ -982,6 +1207,17 @@ export function drawSurface(ctx, game, w, h) {
   ctx.fillStyle = '#22314d';
   ctx.fillRect(-8, -22, 8, 5);
   ctx.restore();
+}
+
+// Radial vignette: darkens the frame edges so the eye stays on the action
+// and the scene gains photographic depth.
+export function drawVignette(ctx, w, h) {
+  const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.42, w / 2, h / 2, Math.max(w, h) * 0.78);
+  vg.addColorStop(0, 'rgba(0,0,6,0)');
+  vg.addColorStop(0.7, 'rgba(0,0,6,0.10)');
+  vg.addColorStop(1, 'rgba(0,0,6,0.38)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, w, h);
 }
 
 export function drawMinimap(ctx, game, w) {
