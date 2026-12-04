@@ -18,6 +18,7 @@ export const CONFIG = {
   surveyValuePerWorld: 120,
   sampleValue: 18,
   relicValue: 60,
+  anomalyValue: 200,
   // Scanning
   scanRange: 320,
   scanTime: 2.4,
@@ -44,4 +45,14 @@ export const CONFIG = {
   flareHullDamage: 5,
   // Contracts: bonus paid when the current contract completes
   contractBonus: 75,
+  // Survey mission chain: four legs with rising bonuses, then a chain prize.
+  chainBonuses: [50, 75, 110, 150],
+  chainPrize: 200,
+  // Neutron-star radiation: hull per second inside the hazard radius
+  radiationRadius: 300,
+  radiationDps: 2.2,
+  // Dust storm: surface window drains this much faster while it blows
+  stormDrainMult: 1.6,
+  // Deep-survey choice: pushing past the goal raises it by this factor
+  deepGoalMult: 1.6,
 };

@@ -113,7 +113,7 @@ export function drawHud(ctx, game, w, h) {
   const mission = game.mission;
   if (mission) {
     ctx.font = 'bold 15px system-ui, sans-serif';
-    const line = `🎯 ${mission.text}${mission.progressText ? ` — ${mission.progressText}` : ''} · +${CONFIG.contractBonus} cr`;
+    const line = `🎯 ${mission.text}${mission.progressText ? ` — ${mission.progressText}` : ''} · +${mission.bonus ?? CONFIG.contractBonus} cr`;
     const tw = ctx.measureText(line).width;
     panel(ctx, (w - tw) / 2 - 16, 14, tw + 32, 38);
     ctx.fillStyle = '#ffd166';
@@ -135,11 +135,12 @@ export function drawHud(ctx, game, w, h) {
 
   // Discovery log (bottom left)
   const logH = 28 + Math.min(log.length, 7) * 19;
-  panel(ctx, 14, h - logH - 14, 400, logH);
+  panel(ctx, 14, h - logH - 14, 560, logH);
   ctx.fillStyle = '#8fd0ff';
   ctx.font = 'bold 13.5px system-ui, sans-serif';
   try { ctx.letterSpacing = '1px'; } catch { /* older canvas */ }
-  ctx.fillText(`📡 DISCOVERY LOG — ${discoveries} worlds catalogued`, 28, h - logH + 10);
+  const cat = game.catalog;
+  ctx.fillText(`📡 DISCOVERY LOG — ${discoveries} worlds · catalog ${cat.species.length} species / ${cat.minerals.length} minerals / ${cat.artifacts.length} artifacts`, 28, h - logH + 10);
   try { ctx.letterSpacing = '0px'; } catch { /* older canvas */ }
   ctx.font = '12.5px system-ui, sans-serif';
   const shown = log.slice(-7);
@@ -346,18 +347,53 @@ export function drawTitle(ctx, game, w, h) {
   ctx.textAlign = 'left';
 }
 
+// The choice at the goal line: bank the survey and head home a winner,
+// or push into a deep survey for a bigger prize with everything at risk.
+export function drawChoice(ctx, game, w, h) {
+  ctx.fillStyle = 'rgba(4,8,18,0.78)';
+  ctx.fillRect(0, 0, w, h);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#7CFFB2';
+  ctx.font = 'bold 40px system-ui, sans-serif';
+  ctx.fillText('SURVEY GOAL REACHED', w / 2, h / 2 - 170);
+  ctx.fillStyle = '#eaf2ff';
+  ctx.font = '17px system-ui, sans-serif';
+  ctx.fillText(`You hold ${game.credits} survey credits — the contract is fulfilled.`, w / 2, h / 2 - 128);
+  const bw = 640;
+  panel(ctx, w / 2 - bw / 2, h / 2 - 100, bw, 196);
+  ctx.font = 'bold 19px system-ui, sans-serif';
+  ctx.fillStyle = '#7CFFB2';
+  ctx.fillText('H — HEAD HOME', w / 2, h / 2 - 62);
+  ctx.font = '14.5px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(220,235,255,0.9)';
+  ctx.fillText('Bank the data and end the voyage a winner. Safe. Certain.', w / 2, h / 2 - 38);
+  ctx.font = 'bold 19px system-ui, sans-serif';
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText('K — DEEP SURVEY', w / 2, h / 2 + 12);
+  ctx.font = '14.5px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(220,235,255,0.9)';
+  ctx.fillText(`Push on: the goal rises to ${Math.floor(game.goal * CONFIG.deepGoalMult)} credits.`, w / 2, h / 2 + 36);
+  ctx.fillText('Run dry or break up out there and the survey is lost.', w / 2, h / 2 + 58);
+  ctx.font = 'bold 16px system-ui, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('Choose, Captain — H to head home · K for the deep survey', w / 2, h / 2 + 128);
+  ctx.textAlign = 'left';
+}
+
 export function drawEnd(ctx, game, w, h) {
   ctx.fillStyle = 'rgba(4,8,18,0.85)';
   ctx.fillRect(0, 0, w, h);
   ctx.textAlign = 'center';
   ctx.fillStyle = game.won ? '#7CFFB2' : '#ff8a8a';
   ctx.font = 'bold 48px system-ui, sans-serif';
-  ctx.fillText(game.won ? 'SURVEY COMPLETE' : 'ADRIFT IN THE REACH', w / 2, h / 2 - 150);
+  ctx.fillText(game.won ? (game.deepSurvey ? 'DEEP SURVEY COMPLETE' : 'SURVEY COMPLETE') : 'ADRIFT IN THE REACH', w / 2, h / 2 - 150);
   ctx.fillStyle = '#eaf2ff';
   ctx.font = '17px system-ui, sans-serif';
   ctx.fillText(
     game.won
-      ? 'The Hollow Reach is charted. The Drifter turns for home.'
+      ? (game.deepSurvey
+        ? 'Beyond the contract, beyond the charts — the Reach gives up its last secrets.'
+        : 'The Hollow Reach is charted. The Drifter turns for home.')
       : 'The Drifter drifts silent among the stars.',
     w / 2, h / 2 - 108,
   );
@@ -367,10 +403,14 @@ export function drawEnd(ctx, game, w, h) {
     ['Worlds catalogued', `${game.discoveries}`],
     ['Surface samples', `${game.samples}`],
     ['Relics recovered', `${game.stats.relics}`],
+    ['Anomalies recovered', `${game.stats.anomalies}`],
+    ['Species in catalog', `${game.catalog.species.length}`],
+    ['Minerals in catalog', `${game.catalog.minerals.length}`],
     ['Landings', `${game.stats.landings}`],
     ['Jumps charted', `${game.stats.jumps}`],
-    ['Contracts completed', `${game.stats.contracts}`],
-    ['Survey credits', `${game.credits} / ${game.goal}`],
+    ['Chain legs completed', `${game.stats.contracts}`],
+    ['Survey chains completed', `${game.stats.chains}`],
+    ['Survey credits', `${game.credits} / ${game.goal}${game.deepSurvey ? ' (deep survey)' : ''}`],
     ['Voyage time', `${mins}m ${String(secs).padStart(2, '0')}s`],
   ];
   const bw = 420;

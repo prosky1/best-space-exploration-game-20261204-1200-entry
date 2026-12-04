@@ -3,7 +3,13 @@
 // their worlds, land and drive a rover for samples, and catalogue discoveries
 // before the fuel gauge runs dry. Keyboard + mouse, offline, no network.
 // Maximized edition: engine particles, random events (solar flare, derelict,
-// comet), rotating contracts, two-tier upgrades, voyage statistics.
+// comet), two-tier upgrades, voyage statistics.
+// Spectacle edition: gas giants with a rotating Great Spot, nebula pillars,
+// a pulsing neutron star with a radiation hazard, a mini black hole with an
+// accretion disk, aurora over ice worlds, warp-stretched stars, ion trails,
+// a four-leg survey mission chain with rising bonuses, rare anomaly
+// artifacts, surface dust storms, a species/mineral/artifact catalog, the
+// head-home vs deep-survey choice, and per-zone synth ambience.
 import { CONFIG } from './config.js';
 import { makeRng } from './random.js';
 import { createInput } from './input.js';
@@ -11,7 +17,7 @@ import { buildWorld, buildSurface, planetPosition } from './world.js';
 import { createShip, updateShip, jumpCost, nearestSystem } from './ship.js';
 import { createRover, updateRover, siteAt } from './rover.js';
 import { drawStarfield, drawSpace, drawSurface, drawMinimap, drawVignette } from './render.js';
-import { drawHud, drawJumpPicker, drawUpgradeMenu, drawTitle, drawEnd } from './hud.js';
+import { drawHud, drawJumpPicker, drawUpgradeMenu, drawTitle, drawEnd, drawChoice } from './hud.js';
 import { createAudio } from './audio.js';
 
 const canvas = document.getElementById('game');
@@ -54,14 +60,22 @@ function newVoyage() {
     ended: false,
     particles: [],
     tracks: [],
+    ionTrail: [],
     jumpFx: 0,
     event: null,
     eventTimer: rng.range(CONFIG.eventMinGap, CONFIG.eventMaxGap),
     eventBanner: null,
     mission: null,
-    stats: { time: 0, jumps: 0, landings: 0, relics: 0, contracts: 0 },
+    chain: null,
+    catalog: { species: [], minerals: [], artifacts: [] },
+    deepSurvey: false,
+    choiceShown: false,
+    radiationWarned: false,
+    surfaceElapsed: 0,
+    stats: { time: 0, jumps: 0, landings: 0, relics: 0, contracts: 0, anomalies: 0, chains: 0 },
   };
-  g.mission = nextMission(g);
+  g.chain = buildChain(g);
+  g.mission = g.chain.legs[0];
   return g;
 }
 
@@ -75,39 +89,60 @@ function banner(text, seconds = 6) {
   game.eventBanner = { text, until: game.t + seconds };
 }
 
-// --- Contracts -------------------------------------------------------------
-// One active contract at a time. Completing it pays a bonus and rolls a new one.
-function nextMission(g) {
+// --- Survey mission chain ----------------------------------------------------
+// A chain of four survey legs with rising bonuses: chart a world, work a
+// surface, gather samples, push deeper into the Reach. Finishing all four
+// pays a chain prize and rolls a fresh chain.
+function buildChain(g) {
   const unscanned = [];
   for (const system of g.world.systems) {
     for (const planet of system.planets) if (!planet.scanned) unscanned.push({ system, planet });
   }
-  const roll = g.rng.next();
-  if (roll < 0.45 && unscanned.length) {
-    const target = unscanned[g.rng.int(0, unscanned.length - 1)];
-    return { kind: 'scan', planet: target.planet, text: `Next: scan ${target.planet.name}`, progressText: '' };
-  }
-  if (roll < 0.7) {
-    return { kind: 'relic', text: 'Next: recover a relic on any surface', progressText: '' };
-  }
-  if (roll < 0.88) {
-    return { kind: 'samples', need: 2, have: 0, text: 'Next: collect 2 surface samples', progressText: '0/2' };
-  }
   const unvisited = g.world.systems.filter((s) => !s.visited);
-  if (unvisited.length) {
-    const target = unvisited[g.rng.int(0, unvisited.length - 1)];
-    return { kind: 'visit', system: target, text: `Next: jump to ${target.name}`, progressText: '' };
+  const pick = (arr) => arr[g.rng.int(0, arr.length - 1)];
+  const legs = [];
+  const kinds = ['scan', 'relic', 'samples', 'visit'];
+  // Shuffle the leg order so every chain reads differently.
+  for (let i = kinds.length - 1; i > 0; i--) {
+    const j = g.rng.int(0, i);
+    [kinds[i], kinds[j]] = [kinds[j], kinds[i]];
   }
-  return { kind: 'relic', text: 'Next: recover a relic on any surface', progressText: '' };
+  kinds.forEach((kind, i) => {
+    const bonus = CONFIG.chainBonuses[i];
+    const tag = `Survey chain ${i + 1}/4`;
+    if (kind === 'scan' && unscanned.length) {
+      const target = pick(unscanned);
+      legs.push({ kind, planet: target.planet, bonus, text: `${tag}: scan ${target.planet.name}`, progressText: '' });
+    } else if (kind === 'visit' && unvisited.length) {
+      const target = pick(unvisited);
+      legs.push({ kind, system: target, bonus, text: `${tag}: jump to ${target.name}`, progressText: '' });
+    } else if (kind === 'samples') {
+      legs.push({ kind, need: 3, have: 0, bonus, text: `${tag}: collect 3 surface samples`, progressText: '0/3' });
+    } else {
+      legs.push({ kind: 'relic', bonus, text: `${tag}: recover a relic on any surface`, progressText: '' });
+    }
+  });
+  return { legs, idx: 0 };
 }
 
 function completeMission() {
-  game.credits += CONFIG.contractBonus;
+  const m = game.mission;
+  const bonus = m.bonus ?? CONFIG.contractBonus;
+  game.credits += bonus;
   game.stats.contracts += 1;
   audio.discovery();
-  addLog(`🎯 Contract complete: ${game.mission.text.replace('Next: ', '')}. +${CONFIG.contractBonus} credits.`);
-  banner(`🎯 CONTRACT COMPLETE +${CONFIG.contractBonus} cr`);
-  game.mission = nextMission(game);
+  addLog(`🎯 ${m.text}. +${bonus} credits.`);
+  game.chain.idx += 1;
+  if (game.chain.idx >= game.chain.legs.length) {
+    game.credits += CONFIG.chainPrize;
+    game.stats.chains += 1;
+    banner(`🏆 SURVEY CHAIN COMPLETE +${CONFIG.chainPrize} cr`);
+    addLog(`🏆 Survey chain complete! Chain prize +${CONFIG.chainPrize} credits. A new chain is charted.`);
+    game.chain = buildChain(game);
+  } else {
+    banner(`🎯 CHAIN LEG COMPLETE +${bonus} cr`);
+  }
+  game.mission = game.chain.legs[game.chain.idx];
 }
 
 function missionProgress(kind, payload) {
@@ -279,7 +314,10 @@ function finishScan(planet) {
   game.discoveries += 1;
   game.credits += CONFIG.surveyValuePerWorld;
   audio.discovery();
-  addLog(`✦ ${planet.name} catalogued: ${planet.trait}. +${CONFIG.surveyValuePerWorld} credits. Press L to land.`);
+  // Catalog: each scanned world contributes its species and a mineral.
+  if (!game.catalog.species.includes(planet.species)) game.catalog.species.push(planet.species);
+  if (!game.catalog.minerals.includes(planet.mineral)) game.catalog.minerals.push(planet.mineral);
+  addLog(`✦ ${planet.name} catalogued: ${planet.trait} · ${planet.species} · ${planet.mineral}. +${CONFIG.surveyValuePerWorld} credits. Press L to land.`);
   for (let i = 0; i < 16; i++) {
     spawnParticle(planet.x, planet.y, game.rng.range(-60, 60), game.rng.range(-60, 60), game.rng.range(0.5, 1.2), game.rng.range(2, 4), 'rgba(140,220,255,A)');
   }
@@ -291,11 +329,20 @@ function land() {
   if (!planet || !planet.scanned || planet.landed || distance > 140) return;
   game.surface = buildSurface(game.rng, planet);
   game.surfaceTime = CONFIG.surfaceTimeLimit;
+  game.surfaceElapsed = 0;
   game.rover = createRover();
   game.tracks = [];
   game.stats.landings += 1;
   game.mode = 'surface';
   audio.landing();
+  audio.setZone('surface');
+  // Touchdown blast: a ring of regolith kicked up by the descent burn.
+  for (let i = 0; i < 44; i++) {
+    const a = game.rng.range(0, Math.PI * 2);
+    const sp = game.rng.range(60, 220);
+    spawnParticle(Math.cos(a) * 20, Math.sin(a) * 14, Math.cos(a) * sp, Math.sin(a) * sp * 0.6,
+      game.rng.range(0.6, 1.6), game.rng.range(2.4, 5), 'rgba(235,220,195,A)');
+  }
   addLog(`Landed on ${planet.name}. Drive the rover to the beacon pillars; lift off from the lander.`);
 }
 
@@ -308,8 +355,20 @@ function collectSite(site) {
     game.samples += 1;
     game.credits += CONFIG.sampleValue;
     audio.collect();
-    addLog(`Sampled ${site.label} on ${game.surface.planet.name}. +${CONFIG.sampleValue} credits.`);
+    const mineral = game.surface.planet.mineral;
+    if (!game.catalog.minerals.includes(mineral)) game.catalog.minerals.push(mineral);
+    addLog(`Sampled ${site.label} on ${game.surface.planet.name} (${mineral}). +${CONFIG.sampleValue} credits.`);
     missionProgress('sample', site);
+  } else if (site.kind === 'anomaly') {
+    game.credits += CONFIG.anomalyValue;
+    game.stats.anomalies += 1;
+    game.catalog.artifacts.push(site.label);
+    audio.discovery();
+    banner(`◉ ANOMALY RECOVERED +${CONFIG.anomalyValue} cr`);
+    addLog(`◉ Ancient artifact recovered: ${site.label}. +${CONFIG.anomalyValue} credits. The Reach was never empty.`);
+    for (let i = 0; i < 30; i++) {
+      spawnParticle(site.x, site.y, game.rng.range(-80, 80), game.rng.range(-80, 80), game.rng.range(0.6, 1.4), game.rng.range(2.5, 4.5), 'rgba(224,150,255,A)');
+    }
   } else if (site.kind === 'relic') {
     game.credits += CONFIG.relicValue;
     game.stats.relics += 1;
@@ -334,6 +393,7 @@ function liftOff() {
   game.surface = null;
   game.jumpFx = 0.6;
   audio.jump();
+  audio.setZone('space');
   addLog(`Lifted off from ${planet.name}. Survey continues.`);
 }
 
@@ -354,7 +414,15 @@ function buyUpgrade(key) {
 
 function checkEnd() {
   if (game.ended) return;
-  if (game.credits >= game.goal) {
+  if (game.credits >= game.goal && !game.choiceShown) {
+    // The contract is fulfilled — but the Captain chooses: bank it and
+    // head home, or push into a deep survey with everything at risk.
+    game.choiceShown = true;
+    game.mode = 'choice';
+    audio.discovery();
+    return;
+  }
+  if (game.credits >= game.goal && game.choiceShown) {
     game.won = true;
     game.ended = true;
     game.mode = 'end';
@@ -373,7 +441,7 @@ function updateSpace(dt) {
   audio.setThrust(game.ship.thrusting);
   game.cam.x = game.ship.x;
   game.cam.y = game.ship.y;
-  if (game.jumpFx > 0) game.jumpFx = Math.max(0, game.jumpFx - dt * 1.6);
+  if (game.jumpFx > 0 && !game.holdWarp) game.jumpFx = Math.max(0, game.jumpFx - dt * 1.6);
   // Engine exhaust particles
   if (game.ship.thrusting) {
     const back = game.ship.angle + Math.PI;
@@ -383,6 +451,33 @@ function updateSpace(dt) {
         Math.cos(back) * 90 + game.rng.range(-18, 18), Math.sin(back) * 90 + game.rng.range(-18, 18),
         game.rng.range(0.35, 0.8), game.rng.range(2.4, 4.2), 'rgba(255,170,80,A)',
       );
+    }
+    // Ion trail: charged drive particles linger as a fading ribbon.
+    game.ionTrail.push({ x: game.ship.x + Math.cos(back) * 26, y: game.ship.y + Math.sin(back) * 26, life: 1.6, maxLife: 1.6 });
+    if (game.ionTrail.length > 90) game.ionTrail.shift();
+  }
+  for (const seg of game.ionTrail) seg.life -= dt;
+  game.ionTrail = game.ionTrail.filter((seg) => seg.life > 0);
+  // Neutron-star radiation: inside the hazard radius the hull slowly
+  // cooks. Plating tiers blunt it a little; distance is the real cure.
+  const neutron = game.world.systems.find((s) => s.starKind === 'neutron');
+  if (neutron) {
+    const nd = Math.hypot(game.ship.x - neutron.x, game.ship.y - neutron.y);
+    if (nd < CONFIG.radiationRadius) {
+      const dps = CONFIG.radiationDps * (1 - game.upgrades.plating * 0.25);
+      game.ship.hull = Math.max(0, game.ship.hull - dps * dt);
+      if (!game.radiationWarned) {
+        game.radiationWarned = true;
+        audio.alarm();
+        banner('⚠ RADIATION — neutron star proximity');
+        addLog('⚠ Radiation warning: the neutron star is cooking the hull. Back off, Captain.');
+      }
+      if (game.rng.chance(0.3)) {
+        spawnParticle(game.ship.x + game.rng.range(-26, 26), game.ship.y + game.rng.range(-26, 26),
+          game.rng.range(-30, 30), game.rng.range(-30, 30), game.rng.range(0.3, 0.7), game.rng.range(1.6, 2.8), 'rgba(160,225,255,A)');
+      }
+    } else if (nd > CONFIG.radiationRadius * 1.4) {
+      game.radiationWarned = false;
     }
   }
   // Scanning
@@ -434,7 +529,28 @@ function updateSurface(dt) {
   updateRover(game.rover, input, game.surface, dt);
   game.cam.x = game.rover.x;
   game.cam.y = game.rover.y;
-  game.surfaceTime -= dt;
+  // Dust storm: rolls in mid-landing, cuts visibility, and burns the
+  // surface window faster while it blows.
+  const weather = game.surface.weather;
+  game.surfaceElapsed += dt;
+  if (weather && !weather.storm && !weather.stormDone && game.surfaceElapsed >= weather.stormAt) {
+    weather.storm = true;
+    audio.alarm();
+    banner('🌪 DUST STORM — visibility falling');
+    addLog('🌪 A dust storm is rolling over the landing site. The window burns faster in this grit.');
+  }
+  if (weather && weather.storm && game.surfaceElapsed >= weather.stormAt + weather.stormLen) {
+    weather.storm = false;
+    weather.stormDone = true;
+    addLog('🌪 The storm has passed. Skies clear over the site.');
+  }
+  if (weather && weather.storm) {
+    for (let i = 0; i < 3; i++) {
+      spawnParticle(game.rover.x - 420 + game.rng.range(-60, 60), game.rover.y + game.rng.range(-320, 320),
+        game.rng.range(180, 320), game.rng.range(10, 50), game.rng.range(0.8, 1.6), game.rng.range(2, 4), 'rgba(235,215,180,A)');
+    }
+  }
+  game.surfaceTime -= dt * (weather && weather.storm ? CONFIG.stormDrainMult : 1);
   // Wheel tracks + dust while driving
   if (game.rover.moving && Math.hypot(game.rover.x - prevX, game.rover.y - prevY) > 2) {
     game.tracks.push({ x: prevX, y: prevY });
@@ -465,6 +581,7 @@ function update(dt) {
     if (input.justPressed('Enter') || input.mouseDown) {
       game.mode = 'space';
       audio.unlock();
+      audio.setZone('space');
     }
     return;
   }
@@ -473,6 +590,22 @@ function update(dt) {
     return;
   }
   game.stats.time += dt;
+  if (game.mode === 'choice') {
+    if (input.justPressed('KeyH')) {
+      game.won = true;
+      game.ended = true;
+      game.mode = 'end';
+      audio.discovery();
+    } else if (input.justPressed('KeyK')) {
+      game.deepSurvey = true;
+      game.goal = Math.floor(game.goal * CONFIG.deepGoalMult);
+      game.mode = 'space';
+      banner(`DEEP SURVEY — goal raised to ${game.goal} cr`);
+      addLog(`Deep survey declared. New goal: ${game.goal} credits. No turning back now.`);
+      audio.jump();
+    }
+    return;
+  }
   if (game.mode === 'jump') {
     for (let i = 0; i < game.jumpOptions.length; i++) {
       if (input.justPressed(`Digit${i + 1}`)) doJump(game.jumpOptions[i]);
@@ -515,6 +648,7 @@ function draw(w, h) {
   drawHud(ctx, game, w, h);
   if (game.mode === 'jump') drawJumpPicker(ctx, game, w, h);
   if (game.mode === 'upgrades') drawUpgradeMenu(ctx, game, w, h);
+  if (game.mode === 'choice') drawChoice(ctx, game, w, h);
   if (game.mode === 'end') drawEnd(ctx, game, w, h);
 }
 
@@ -538,7 +672,7 @@ function stageShot(kind) {
   game.credits = 412;
   game.samples = 5;
   game.discoveries = 3;
-  game.stats = { time: 754, jumps: 4, landings: 2, relics: 1, contracts: 2 };
+  game.stats = { time: 754, jumps: 4, landings: 2, relics: 1, contracts: 2, anomalies: 0, chains: 0 };
   game.log = [
     'Departed Vela anchorage. Chart the Reach, Captain.',
     'Jumped to Ostra (−18 fuel). 2 worlds await.',
@@ -550,7 +684,16 @@ function stageShot(kind) {
   const sys = game.world.systems[3];
   sys.visited = true;
   sys.planets.forEach((p, i) => { if (i < 2) { p.scanned = true; } });
-  sys.planets[0].ring = true; // ringed world for the mid-scan cover shot
+  // Cover shot: a banded gas giant with its Great Spot, mid-scan.
+  const giant = sys.planets[0];
+  giant.kind = 'gasgiant';
+  giant.color = '#d8a86a';
+  giant.glow = '#ffe3b3';
+  giant.trait = 'a banded storm giant';
+  giant.radius = 74;
+  giant.ring = true;
+  giant.species = 'storm riders';
+  giant.mineral = 'star-sapphire chips';
   planetPosition(sys, sys.planets[0], game.t);
   // Ship parked inside scan range of the first world, mid-scan for the cover shot.
   game.ship.x = sys.planets[0].x - 190;
@@ -561,8 +704,14 @@ function stageShot(kind) {
   game.ship.scanProgress = 0.62;
   game.cam.x = game.ship.x;
   game.cam.y = game.ship.y;
-  game.mission = { kind: 'scan', planet: sys.planets[0], text: `Next: scan ${sys.planets[0].name}`, progressText: '' };
-  game.event = { kind: 'derelict', x: game.ship.x + 430, y: game.ship.y - 300, angle: 0.7, ttl: 90 };
+  game.chain = buildChain(game);
+  game.mission = { kind: 'scan', planet: sys.planets[0], bonus: CONFIG.chainBonuses[1], text: `Survey chain 2/4: scan ${sys.planets[0].name}`, progressText: '' };
+  game.catalog = {
+    species: ['glass eels', 'canopy gliders', 'storm riders'],
+    minerals: ['amber opal', 'star-sapphire chips'],
+    artifacts: [],
+  };
+  game.event = { kind: 'derelict', x: game.ship.x + 350, y: game.ship.y - 240, angle: 0.7, ttl: 90 };
   game.prompt = `Scanning ${sys.planets[0].name}… hold position`;
   // Engine trail so the cover shot reads as motion.
   for (let i = 0; i < 26; i++) {
@@ -572,11 +721,25 @@ function stageShot(kind) {
       Math.cos(back) * 60, Math.sin(back) * 60, 0.5 + i * 0.03, 4.2 - i * 0.1, 'rgba(255,170,80,A)',
     );
   }
+  // Ion ribbon curling behind the ship.
+  for (let i = 0; i < 34; i++) {
+    const back = game.ship.angle + Math.PI;
+    const d = 26 + i * 7;
+    game.ionTrail.push({
+      x: game.ship.x + Math.cos(back) * d + Math.sin(i * 0.5) * 7,
+      y: game.ship.y + Math.sin(back) * d + Math.cos(i * 0.4) * 6,
+      life: 1.6 - i * 0.04,
+      maxLife: 1.6,
+    });
+  }
   if (kind === 'surface') {
     const planet = sys.planets[0];
     planet.scanned = true;
     game.surface = buildSurface(rng, planet);
     game.surfaceTime = 58;
+    game.surfaceElapsed = 30;
+    // Stage the dust storm at full blow for the selling shot.
+    game.surface.weather = { stormAt: 20, stormLen: 30, storm: true, stormDone: false };
     game.ship.scanTarget = null;
     game.event = null;
     // Park a relic beacon right beside the rover for the selling shot.
@@ -584,31 +747,54 @@ function stageShot(kind) {
     relic.kind = 'relic';
     relic.x = 210;
     relic.y = -90;
+    // An anomaly beacon glowing through the grit.
+    let anomaly = game.surface.sites.find((s) => s.kind === 'anomaly');
+    if (!anomaly) {
+      anomaly = { x: -260, y: 150, kind: 'anomaly', taken: false, label: 'a humming black obelisk' };
+      game.surface.sites.push(anomaly);
+    } else {
+      anomaly.x = -260;
+      anomaly.y = 150;
+    }
     game.rover.x = 120;
     game.rover.y = -60;
     game.rover.angle = 0.4;
     for (let i = 0; i < 18; i++) game.tracks.push({ x: 20 + i * 6, y: -30 - i * 2 });
+    // Landing dust still settling around the lander.
+    for (let i = 0; i < 30; i++) {
+      const a = rng.range(0, Math.PI * 2);
+      spawnParticle(Math.cos(a) * rng.range(10, 90), Math.sin(a) * rng.range(8, 60),
+        Math.cos(a) * 40, Math.sin(a) * 25, rng.range(0.8, 1.8), rng.range(2.5, 5), 'rgba(235,220,195,A)');
+    }
     game.cam.x = game.rover.x;
     game.cam.y = game.rover.y;
     game.mode = 'surface';
     game.prompt = 'Press E to investigate: a buried relay mast';
+    game.eventBanner = { text: '🌪 DUST STORM — visibility falling', until: game.t + 600 };
   }
   if (kind === 'jump') {
     game.ship.scanTarget = null;
     game.event = null;
     game.ship.x = sys.x + 190;
     game.ship.y = sys.y;
+    game.ship.thrusting = true;
     game.cam.x = game.ship.x;
     game.cam.y = game.ship.y;
-    openJumpPicker();
-    game.mode = 'jump';
+    // Warp in progress: stars elongated, shockwave mid-burst. Held at
+    // full stretch so the screenshot catches the warp, not its decay.
+    game.jumpFx = 0.95;
+    game.holdWarp = true;
+    game.mode = 'space';
+    game.prompt = 'Warping… hold on, Captain';
+    game.eventBanner = { text: '✦ WARP — stars stretching', until: game.t + 600 };
   }
   if (kind === 'title') {
     game.ship.scanTarget = null;
     game.event = null;
-    // Offset the camera so the ship + worlds sit clear of the title text.
-    game.cam.x = game.ship.x + 330;
-    game.cam.y = game.ship.y - 140;
+    // Offset the camera so the ship + worlds sit lower-left, clear of
+    // the centred title text.
+    game.cam.x = sys.x + 500;
+    game.cam.y = sys.y - 280;
     game.mode = 'title';
   }
 }

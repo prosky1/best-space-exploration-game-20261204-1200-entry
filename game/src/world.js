@@ -12,7 +12,21 @@ const WORLD_KINDS = [
   { kind: 'ice', color: '#bfe9ff', glow: '#ffffff', trait: 'fractured ice shelves' },
   { kind: 'volcanic', color: '#e0563a', glow: '#ffb37f', trait: 'slow lava rivers' },
   { kind: 'crystal', color: '#9a6ee0', glow: '#d8bfff', trait: 'quartz highlands' },
+  { kind: 'gasgiant', color: '#d8a86a', glow: '#ffe3b3', trait: 'a banded storm giant' },
 ];
+// Catalog entries: every scanned world yields a species or mineral for the
+// discovery catalog; samples add minerals, anomalies add artifacts.
+const CATALOG_BY_KIND = {
+  ocean: ['tide-moth swarms', 'glass eels', 'singing plankton blooms'],
+  desert: ['dune skimmers', 'salt-crab burrows', 'mirror beetles'],
+  jungle: ['canopy gliders', 'root-singer frogs', 'spore lanterns'],
+  ice: ['aurora eels', 'frost mites', 'echo seals'],
+  volcanic: ['ash salamanders', 'ember moths', 'basalt snails'],
+  crystal: ['quartz cicadas', 'prism worms', 'resonant beetles'],
+  gasgiant: ['storm riders', 'balloon grazers', 'vortex krill'],
+};
+const MINERALS = ['iridium veinlets', 'amber opal', 'magnetite roses', 'frozen methane nodules', 'star-sapphire chips', 'sulfide blooms', 'palladium dust', 'glacier diamonds'];
+const ANOMALY_NAMES = ['a humming black obelisk', 'a clockwork seed vault', 'a star-map etched in glass', 'a sleeping engine heart', 'a doorway of folded light'];
 const FINDINGS = [
   'glass fern colonies', 'a buried relay mast', 'singing basalt columns', 'fossil tide-lines',
   'a warm brine spring', 'obsidian ring shards', 'lichen that glows at dusk', 'a hollowed mesa',
@@ -53,6 +67,12 @@ function buildBelt(rng) {
 
 export function buildWorld(rng) {
   const systems = [];
+  // One system hosts a pulsing neutron star (radiation hazard), another a
+  // mini black hole with an accretion disk. Both are pure spectacle plus a
+  // real hazard/landmark for the survey.
+  const neutronIdx = rng.int(2, CONFIG.systemCount - 1);
+  let holeIdx = rng.int(2, CONFIG.systemCount - 1);
+  if (holeIdx === neutronIdx) holeIdx = (holeIdx + 3) % CONFIG.systemCount;
   for (let i = 0; i < CONFIG.systemCount; i++) {
     const angle = (i / CONFIG.systemCount) * Math.PI * 2 + rng.range(-0.2, 0.2);
     const dist = rng.range(300, CONFIG.worldRadius);
@@ -62,30 +82,37 @@ export function buildWorld(rng) {
     const planetCount = rng.int(1, 3);
     for (let p = 0; p < planetCount; p++) {
       const kind = WORLD_KINDS[rng.int(0, WORLD_KINDS.length - 1)];
-      const radius = rng.range(30, 52);
+      const isGiant = kind.kind === 'gasgiant';
+      const radius = isGiant ? rng.range(58, 80) : rng.range(30, 52);
       planets.push({
         name: `${STAR_NAMES[i]} ${WORLD_SUFFIX[p]}`,
         kind: kind.kind,
         color: kind.color,
         glow: kind.glow,
         trait: kind.trait,
-        orbit: 110 + p * 90 + rng.range(-14, 14),
+        orbit: (isGiant ? 170 : 110) + p * 95 + rng.range(-14, 14),
         radius,
         phase: rng.range(0, Math.PI * 2),
         scanned: false,
         landed: false,
-        ring: rng.chance(0.35),
+        ring: isGiant ? rng.chance(0.5) : rng.chance(0.35),
         moons: buildMoons(rng, radius),
         textureSeed: Math.floor(rng.range(1, 100000)),
         finding: FINDINGS[rng.int(0, FINDINGS.length - 1)],
+        species: CATALOG_BY_KIND[kind.kind][rng.int(0, 2)],
+        mineral: MINERALS[rng.int(0, MINERALS.length - 1)],
         x: 0, y: 0,
       });
     }
     systems.push({
       name: STAR_NAMES[i],
       x, y,
-      starRadius: rng.range(14, 24),
-      starColor: rng.pick(['#ffd98a', '#ffb37f', '#bfe3ff', '#fff3c4']),
+      starRadius: i === neutronIdx ? rng.range(7, 9) : rng.range(14, 24),
+      starColor: i === neutronIdx ? '#cfeaff' : rng.pick(['#ffd98a', '#ffb37f', '#bfe3ff', '#fff3c4']),
+      starKind: i === neutronIdx ? 'neutron' : 'main',
+      blackHole: i === holeIdx
+        ? { x: x + rng.range(340, 460), y: y + rng.range(-260, 260), radius: rng.range(16, 22), spin: rng.range(0, Math.PI * 2) }
+        : null,
       planets,
       belt: buildBelt(rng),
       visited: false,
@@ -118,6 +145,18 @@ export function buildSurface(rng, planet) {
       label: rng.pick(FINDINGS),
     });
   }
+  // Rare anomaly: an ancient artifact worth a fortune. Crystal and ice
+  // worlds hide them more often; every other world only rarely.
+  const anomalyChance = planet.kind === 'crystal' || planet.kind === 'ice' ? 0.45 : 0.16;
+  if (rng.chance(anomalyChance)) {
+    sites.push({
+      x: rng.range(-850, 850),
+      y: rng.range(-480, 480),
+      kind: 'anomaly',
+      taken: false,
+      label: ANOMALY_NAMES[rng.int(0, ANOMALY_NAMES.length - 1)],
+    });
+  }
   const rocks = [];
   for (let i = 0; i < 46; i++) rocks.push({ x: rng.range(-1000, 1000), y: rng.range(-580, 580), r: rng.range(7, 30) });
   const craters = [];
@@ -126,5 +165,13 @@ export function buildSurface(rng, planet) {
   for (let i = 0; i < 420; i++) speckles.push({ x: rng.range(-1000, 1000), y: rng.range(-580, 580), r: rng.range(1, 3.4), dark: rng.chance(0.6) });
   const mountains = [];
   for (let i = 0; i < 14; i++) mountains.push({ x: -1100 + i * 165 + rng.range(-40, 40), h: rng.range(60, 150), w: rng.range(120, 220) });
-  return { planet, sites, rocks, craters, speckles, mountains, width: 2000, height: 1160 };
+  // Surface weather: a dust storm may roll in mid-landing, cutting
+  // visibility and burning the surface window faster.
+  const weather = {
+    stormAt: rng.range(18, 42),
+    stormLen: rng.range(14, 24),
+    storm: false,
+    stormDone: false,
+  };
+  return { planet, sites, rocks, craters, speckles, mountains, weather, width: 2000, height: 1160 };
 }

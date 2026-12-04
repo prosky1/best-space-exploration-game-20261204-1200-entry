@@ -9,6 +9,10 @@
 // shadows on ship/rover/lander/rocks, five parallax layers, atmospheric
 // mountain ranges, volumetric scan beam, depth-scaled particles, jump
 // shockwave + radial distortion, and a photographic vignette.
+// Spectacle edition: banded gas giants with a rotating Great Spot, aurora
+// curtains over ice worlds, nebula pillars, a pulsing neutron star with
+// lighthouse beams, a mini black hole with a beaming accretion disk,
+// warp-elongated stars, ion drive trails, and surface dust storms.
 import { CONFIG } from './config.js';
 import { planetPosition, moonPosition } from './world.js';
 
@@ -72,6 +76,39 @@ export function drawStarfield(ctx, stars, cam, w, h, t) {
     grad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = grad;
     ctx.fillRect(px - neb.r * 0.4, py - neb.r * 0.4, neb.r * 0.8, neb.r * 0.8);
+  }
+  // Nebula pillars: towering columns of gas with glowing rims, like the
+  // Pillars of Creation — drawn as stacked soft ellipses narrowing upward.
+  const pillars = [
+    { x: 1750, y: 900, h: 520, w: 120, tint: '255,170,110', core: '255,220,170' },
+    { x: -600, y: 2100, h: 460, w: 100, tint: '150,190,255', core: '210,235,255' },
+    { x: 2900, y: 300, h: 420, w: 90, tint: '255,150,170', core: '255,205,215' },
+  ];
+  for (const pil of pillars) {
+    const px = pil.x - cam.x * 0.06;
+    const py = pil.y - cam.y * 0.06;
+    const steps = 9;
+    for (let i = 0; i < steps; i++) {
+      const f = i / (steps - 1);
+      const cy = py - f * pil.h;
+      const cw = pil.w * (1 - f * 0.62) * (0.9 + 0.18 * Math.sin(f * 7 + pil.x));
+      const cg = ctx.createRadialGradient(px, cy, 0, px, cy, cw);
+      cg.addColorStop(0, `rgba(${pil.core},${(0.16 - f * 0.05).toFixed(2)})`);
+      cg.addColorStop(0.55, `rgba(${pil.tint},${(0.11 - f * 0.03).toFixed(2)})`);
+      cg.addColorStop(1, `rgba(${pil.tint},0)`);
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.ellipse(px, cy, cw, cw * 0.62, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Bright cap where starlight eats into the pillar top.
+    const cap = ctx.createRadialGradient(px, py - pil.h, 0, px, py - pil.h, pil.w * 0.5);
+    cap.addColorStop(0, 'rgba(255,255,255,0.22)');
+    cap.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = cap;
+    ctx.beginPath();
+    ctx.arc(px, py - pil.h, pil.w * 0.5, 0, Math.PI * 2);
+    ctx.fill();
   }
   // Distant galaxy smudges: faint tilted ellipses with a bright nucleus.
   const galaxies = [
@@ -268,6 +305,28 @@ function drawPlanetTexture(ctx, planet, px, py, t) {
     ctx.beginPath();
     ctx.ellipse(px, py - r * 0.9, r * 0.62, r * 0.2, 0, 0, Math.PI * 2);
     ctx.fill();
+    // Aurora curtains over the pole: two waving ribbons of green and
+    // violet light that shimmer and breathe.
+    for (let band = 0; band < 2; band++) {
+      const hue = band === 0 ? '120,255,180' : '190,140,255';
+      for (let i = 0; i < 22; i++) {
+        const fx = -0.85 + (i / 21) * 1.7;
+        const wave = Math.sin(t * 1.6 + i * 0.55 + band * 2.1 + seed) * r * 0.06;
+        const ax = px + fx * r;
+        const topY = py - r * (0.98 - band * 0.14) + wave;
+        const len = r * (0.34 + 0.14 * Math.sin(t * 0.9 + i * 0.8 + band));
+        const grad = ctx.createLinearGradient(ax, topY, ax, topY + len);
+        grad.addColorStop(0, `rgba(${hue},${(0.42 - band * 0.12).toFixed(2)})`);
+        grad.addColorStop(1, `rgba(${hue},0)`);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 3.2 - band * 0.8;
+        ctx.beginPath();
+        ctx.moveTo(ax, topY);
+        ctx.lineTo(ax + Math.sin(t * 1.2 + i) * 3, topY + len);
+        ctx.stroke();
+      }
+    }
+    ctx.lineWidth = 1;
   } else if (planet.kind === 'volcanic') {
     ctx.fillStyle = 'rgba(40,14,10,0.45)';
     for (let i = 0; i < 6; i++) {
@@ -291,6 +350,64 @@ function drawPlanetTexture(ctx, planet, px, py, t) {
       ctx.stroke();
     }
     ctx.shadowBlur = 0;
+  } else if (planet.kind === 'gasgiant') {
+    // Banded storm giant: alternating latitude bands drifting at different
+    // speeds, chevron turbulence where bands shear past each other, and a
+    // great rotating storm oval that circles the disc.
+    const bands = ['rgba(255,240,210,0.30)', 'rgba(170,110,55,0.30)', 'rgba(255,225,180,0.24)', 'rgba(150,95,50,0.28)', 'rgba(240,200,150,0.26)'];
+    const bandH = (r * 2) / 7;
+    for (let i = 0; i < 7; i++) {
+      const y = py - r + i * bandH;
+      ctx.fillStyle = bands[i % bands.length];
+      ctx.fillRect(px - r, y, r * 2, bandH);
+      // Chevron shear along the band boundary.
+      ctx.strokeStyle = 'rgba(255,250,235,0.18)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let x = -r; x <= r; x += 14) {
+        const wob = Math.sin((x + t * (6 + i * 2)) * 0.08 + seed + i) * 3.2;
+        if (x === -r) ctx.moveTo(px + x, y + wob);
+        else ctx.lineTo(px + x, y + wob);
+      }
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1;
+    // Small white ovals riding the bands.
+    ctx.fillStyle = 'rgba(255,252,240,0.35)';
+    for (let i = 0; i < 5; i++) {
+      const span = r * 2.6;
+      const cx = px - r * 1.3 + ((hash(seed + i * 71) * span + t * (5 + i)) % span);
+      const cy = py - r * 0.65 + hash(seed + i * 73) * r * 1.3;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, r * 0.14, r * 0.055, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // The Great Spot: a rust-red storm oval rotating around the disc,
+    // with a bright rim and a swirling core.
+    const spotA = (t * 0.05 + hash(seed) * Math.PI * 2) % (Math.PI * 2);
+    const spotX = px + Math.cos(spotA) * r * 0.42;
+    const spotY = py + r * 0.22 + Math.sin(spotA) * r * 0.06;
+    const spotW = r * 0.34;
+    const spotH = r * 0.16;
+    const spotGrad = ctx.createRadialGradient(spotX, spotY, 1, spotX, spotY, spotW);
+    spotGrad.addColorStop(0, 'rgba(255,150,90,0.95)');
+    spotGrad.addColorStop(0.55, 'rgba(215,95,55,0.92)');
+    spotGrad.addColorStop(0.85, 'rgba(170,65,40,0.85)');
+    spotGrad.addColorStop(1, 'rgba(150,55,35,0)');
+    ctx.fillStyle = spotGrad;
+    ctx.beginPath();
+    ctx.ellipse(spotX, spotY, spotW, spotH, -0.06, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,230,200,0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(spotX, spotY, spotW * 0.98, spotH * 0.98, -0.06, Math.PI * 0.9, Math.PI * 1.9);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,200,150,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(spotX, spotY, spotW * 0.55, spotH * 0.55, -0.06, t * 0.7, t * 0.7 + Math.PI * 1.3);
+    ctx.stroke();
+    ctx.lineWidth = 1;
   } else if (planet.kind === 'crystal') {
     for (let i = 0; i < 8; i++) {
       const cx = px - r * 0.7 + hash(seed + i * 3) * r * 1.4;
@@ -452,6 +569,140 @@ function drawPlanet(ctx, planet, pp, t) {
   }
 }
 
+// Neutron star: a tiny, furious point of light — pulsing shockwave rings,
+// twin lighthouse beams sweeping the system, and a hazard halo warning
+// pilots off the radiation zone.
+function drawNeutronStar(ctx, system, sp, t) {
+  const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
+  // Radiation hazard halo.
+  const halo = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, CONFIG.radiationRadius);
+  halo.addColorStop(0, `rgba(140,220,255,${(0.10 + pulse * 0.05).toFixed(2)})`);
+  halo.addColorStop(0.8, 'rgba(120,200,255,0.04)');
+  halo.addColorStop(1, 'rgba(120,200,255,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(sp.x, sp.y, CONFIG.radiationRadius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = `rgba(140,220,255,${(0.16 + pulse * 0.12).toFixed(2)})`;
+  ctx.setLineDash([6, 9]);
+  ctx.beginPath();
+  ctx.arc(sp.x, sp.y, CONFIG.radiationRadius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // Pulsing shockwave rings.
+  for (let i = 0; i < 3; i++) {
+    const phase = (t * 0.45 + i / 3) % 1;
+    ctx.strokeStyle = `rgba(190,235,255,${(0.5 * (1 - phase)).toFixed(2)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, 12 + phase * 120, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.lineWidth = 1;
+  // Twin lighthouse beams sweeping opposite directions.
+  const beamA = t * 1.15;
+  for (const dir of [beamA, beamA + Math.PI]) {
+    const bx = sp.x + Math.cos(dir) * 340;
+    const by = sp.y + Math.sin(dir) * 340;
+    const beam = ctx.createLinearGradient(sp.x, sp.y, bx, by);
+    beam.addColorStop(0, `rgba(210,245,255,${(0.30 + pulse * 0.15).toFixed(2)})`);
+    beam.addColorStop(1, 'rgba(160,220,255,0)');
+    ctx.strokeStyle = beam;
+    ctx.lineWidth = 9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sp.x, sp.y);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(sp.x, sp.y);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+  ctx.lineWidth = 1;
+  // The star itself: small, white-hot, throbbing.
+  const core = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, system.starRadius * (3.4 + pulse * 0.9));
+  core.addColorStop(0, '#ffffff');
+  core.addColorStop(0.35, 'rgba(200,240,255,0.85)');
+  core.addColorStop(1, 'rgba(140,210,255,0)');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(sp.x, sp.y, system.starRadius * (3.4 + pulse * 0.9), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(sp.x, sp.y, system.starRadius * (0.85 + pulse * 0.25), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(180,230,255,0.95)';
+  ctx.font = 'bold 11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('⚠ NEUTRON STAR — RADIATION', sp.x, sp.y + CONFIG.radiationRadius * 0.55);
+}
+
+// Mini black hole: event horizon disc, a photon ring, and a glowing
+// accretion disk whose hot inner edge outshines the outer dust.
+function drawBlackHole(ctx, system, cam, w, h, t) {
+  const bh = system.blackHole;
+  const p = toScreen(cam, w, h, bh.x, bh.y);
+  if (p.x < -260 || p.x > w + 260 || p.y < -260 || p.y > h + 260) return;
+  const r = bh.radius;
+  // Accretion glow.
+  const glow = ctx.createRadialGradient(p.x, p.y, r * 0.5, p.x, p.y, r * 5.2);
+  glow.addColorStop(0, 'rgba(255,190,110,0.35)');
+  glow.addColorStop(0.4, 'rgba(255,140,70,0.14)');
+  glow.addColorStop(1, 'rgba(255,120,60,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r * 5.2, 0, Math.PI * 2);
+  ctx.fill();
+  // Disk back half: tilted ellipse of orbiting debris, brighter on the
+  // side swinging toward the viewer (relativistic beaming, artist's cut).
+  const diskTilt = -0.42;
+  const spin = t * 1.6 + bh.spin;
+  for (const half of [0, 1]) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(diskTilt);
+    for (let i = 0; i < 26; i++) {
+      const a = spin * (0.6 + hash(i * 3.3) * 0.7) + i * 2.4;
+      const rr = r * (1.7 + hash(i * 7.1) * 1.9);
+      const ex = Math.cos(a) * rr;
+      const ey = Math.sin(a) * rr * 0.34;
+      const behind = Math.sin(a) < 0;
+      if ((half === 0) !== behind) continue;
+      const heat = 1 - (rr / r - 1.7) / 1.9;
+      const beam = 0.55 + 0.45 * Math.max(0, Math.cos(a));
+      ctx.fillStyle = `rgba(255,${Math.floor(150 + heat * 80)},${Math.floor(60 + heat * 60)},${(0.25 + heat * 0.55 * beam).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, 2 + heat * 5, 1.2 + heat * 1.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    if (half === 0) {
+      // Event horizon + photon ring between the two disk halves.
+      ctx.fillStyle = '#000000';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,220,160,0.95)';
+      ctx.lineWidth = 2.4;
+      ctx.shadowColor = 'rgba(255,180,90,0.9)';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r * 1.12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 1;
+    }
+  }
+  ctx.fillStyle = 'rgba(255,215,170,0.92)';
+  ctx.font = 'bold 11.5px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('◉ BLACK HOLE', p.x, p.y - r * 2.4);
+}
+
 export function drawSpace(ctx, game, w, h) {
   const { world, ship, cam, t } = game;
   for (const system of world.systems) {
@@ -465,22 +716,27 @@ export function drawSpace(ctx, game, w, h) {
       ctx.stroke();
     }
     // Star glow, layered
-    let glow = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, system.starRadius * 5.5);
-    glow.addColorStop(0, system.starColor);
-    glow.addColorStop(0.3, 'rgba(255,210,130,0.32)');
-    glow.addColorStop(1, 'rgba(255,210,130,0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(sp.x, sp.y, system.starRadius * 5.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = system.starColor;
-    ctx.beginPath();
-    ctx.arc(sp.x, sp.y, system.starRadius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.beginPath();
-    ctx.arc(sp.x - system.starRadius * 0.25, sp.y - system.starRadius * 0.25, system.starRadius * 0.45, 0, Math.PI * 2);
-    ctx.fill();
+    if (system.starKind === 'neutron') {
+      drawNeutronStar(ctx, system, sp, t);
+    } else {
+      let glow = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, system.starRadius * 5.5);
+      glow.addColorStop(0, system.starColor);
+      glow.addColorStop(0.3, 'rgba(255,210,130,0.32)');
+      glow.addColorStop(1, 'rgba(255,210,130,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, system.starRadius * 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = system.starColor;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, system.starRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.beginPath();
+      ctx.arc(sp.x - system.starRadius * 0.25, sp.y - system.starRadius * 0.25, system.starRadius * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (system.blackHole) drawBlackHole(ctx, system, cam, w, h, t);
     ctx.fillStyle = 'rgba(220,235,255,0.92)';
     ctx.font = 'bold 13px system-ui, sans-serif';
     ctx.textAlign = 'center';
@@ -600,6 +856,7 @@ export function drawSpace(ctx, game, w, h) {
     ctx.fillText(`SCANNING ${Math.floor(ship.scanProgress * 100)}%`, pp.x, pp.y + planet.radius + 32);
   }
   drawEvent(ctx, game, w, h);
+  drawIonTrail(ctx, game, w, h);
   drawParticles(ctx, game, w, h);
   drawShip(ctx, game, w, h);
   if (game.jumpFx > 0) drawJumpStreaks(ctx, game, w, h);
@@ -680,6 +937,35 @@ function drawJumpStreaks(ctx, game, w, h) {
   const p = toScreen(game.cam, w, h, game.ship.x, game.ship.y);
   const fade = game.jumpFx;
   ctx.save();
+  // Warp elongation: every star stretches into a radial streak rushing
+  // outward from the ship, length growing with the warp factor.
+  const warpLen = 60 + 340 * fade;
+  for (const s of game.stars) {
+    const sx = ((s.x - game.cam.x * s.parallax) % (w + 40) + w + 40) % (w + 40) - 20;
+    const sy = ((s.y - game.cam.y * s.parallax) % (h + 40) + h + 40) % (h + 40) - 20;
+    const dx = sx - p.x;
+    const dy = sy - p.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const stretch = warpLen * (0.25 + (d / Math.max(w, h)) * 1.1) * s.parallax * 2.2;
+    const tintRoll = hash(s.x * 0.37 + s.y * 0.91);
+    const tint = tintRoll < 0.62 ? '205,225,255' : tintRoll < 0.82 ? '255,224,178' : '178,240,255';
+    ctx.strokeStyle = `rgba(${tint},${(s.alpha * fade * 0.85).toFixed(2)})`;
+    ctx.lineWidth = Math.max(1, s.size * 0.8);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + (dx / d) * stretch, sy + (dy / d) * stretch);
+    ctx.stroke();
+  }
+  ctx.lineWidth = 1;
+  // Blue-shift tunnel glow at the centre of the warp.
+  const tunnel = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 240);
+  tunnel.addColorStop(0, `rgba(190,230,255,${(0.30 * fade).toFixed(2)})`);
+  tunnel.addColorStop(0.5, `rgba(120,180,255,${(0.10 * fade).toFixed(2)})`);
+  tunnel.addColorStop(1, 'rgba(120,180,255,0)');
+  ctx.fillStyle = tunnel;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 240, 0, Math.PI * 2);
+  ctx.fill();
   ctx.strokeStyle = `rgba(170,220,255,${(0.8 * fade).toFixed(2)})`;
   ctx.lineWidth = 2;
   for (let i = 0; i < 26; i++) {
@@ -718,6 +1004,38 @@ function drawJumpStreaks(ctx, game, w, h) {
     ctx.stroke();
   }
   ctx.restore();
+  ctx.lineWidth = 1;
+}
+
+// Ion trail: the ship's drive leaves a fading ribbon of charged particles
+// that lingers and curls behind it — a comet tail for the survey ship.
+function drawIonTrail(ctx, game, w, h) {
+  const trail = game.ionTrail;
+  if (!trail || trail.length < 2) return;
+  for (let i = 1; i < trail.length; i++) {
+    const a = trail[i - 1];
+    const b = trail[i];
+    const pa = toScreen(game.cam, w, h, a.x, a.y);
+    const pb = toScreen(game.cam, w, h, b.x, b.y);
+    const f = b.life / b.maxLife;
+    ctx.strokeStyle = `rgba(110,200,255,${(f * 0.5).toFixed(2)})`;
+    ctx.lineWidth = 1 + f * 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pa.x, pa.y);
+    ctx.lineTo(pb.x, pb.y);
+    ctx.stroke();
+    // Bright core spark along the newest stretch.
+    if (f > 0.55) {
+      ctx.strokeStyle = `rgba(210,245,255,${((f - 0.55) * 0.9).toFixed(2)})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(pb.x, pb.y);
+      ctx.stroke();
+    }
+  }
+  ctx.lineCap = 'butt';
   ctx.lineWidth = 1;
 }
 
@@ -1038,7 +1356,7 @@ export function drawSurface(ctx, game, w, h) {
     const p = toScreen(cam, w, h, site.x, site.y);
     if (p.x < -80 || p.x > w + 80 || p.y < -220 || p.y > h + 80) continue;
     const pulse = 13 + Math.sin(game.t * 3) * 3;
-    const color = site.kind === 'relic' ? '#ffd166' : site.kind === 'fuel' ? '#ffb37f' : site.kind === 'hazard' ? '#ff5c5c' : '#7CFFB2';
+    const color = site.kind === 'relic' ? '#ffd166' : site.kind === 'fuel' ? '#ffb37f' : site.kind === 'hazard' ? '#ff5c5c' : site.kind === 'anomaly' ? '#e08aff' : '#7CFFB2';
     // Expanding ground ring so the site reads from a distance.
     const ringPhase = (game.t * 0.55 + hash(site.x) * 0.5) % 1;
     ctx.strokeStyle = color + Math.floor(140 * (1 - ringPhase)).toString(16).padStart(2, '0');
@@ -1069,10 +1387,10 @@ export function drawSurface(ctx, game, w, h) {
     ctx.fillStyle = 'rgba(10,16,28,0.9)';
     ctx.font = 'bold 12px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(site.kind === 'relic' ? '◆' : site.kind === 'fuel' ? '⛽' : site.kind === 'hazard' ? '!' : '✦', p.x, p.y + 4);
+    ctx.fillText(site.kind === 'relic' ? '◆' : site.kind === 'fuel' ? '⛽' : site.kind === 'hazard' ? '!' : site.kind === 'anomaly' ? '◉' : '✦', p.x, p.y + 4);
     ctx.fillStyle = 'rgba(255,255,255,0.92)';
     ctx.font = 'bold 12px system-ui, sans-serif';
-    const label = site.kind === 'relic' ? 'RELIC' : site.kind === 'fuel' ? 'FUEL CACHE' : site.kind === 'hazard' ? 'HAZARD' : 'SAMPLE';
+    const label = site.kind === 'relic' ? 'RELIC' : site.kind === 'fuel' ? 'FUEL CACHE' : site.kind === 'hazard' ? 'HAZARD' : site.kind === 'anomaly' ? 'ANOMALY' : 'SAMPLE';
     ctx.fillText(label, p.x, p.y - pulse - 10);
   }
   drawParticles(ctx, game, w, h);
@@ -1207,6 +1525,50 @@ export function drawSurface(ctx, game, w, h) {
   ctx.fillStyle = '#22314d';
   ctx.fillRect(-8, -22, 8, 5);
   ctx.restore();
+  // Dust storm: blowing grit streaks, a tan haze that swallows the edges
+  // of the frame, and a shrinking clear-view bubble around the rover.
+  const weather = surface.weather;
+  if (weather && weather.storm) {
+    const stormT = game.t;
+    // Wind streaks racing left-to-right with gusts.
+    ctx.strokeStyle = 'rgba(235,215,180,0.35)';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 42; i++) {
+      const speed = 260 + hash(i * 3.7) * 320;
+      const sx = ((hash(i * 7.3) * (w + 260) + stormT * speed) % (w + 260)) - 130;
+      const sy = hash(i * 11.9) * h + Math.sin(stormT * 2 + i) * 8;
+      const len = 26 + hash(i * 5.1) * 60;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + len, sy + len * 0.14);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1;
+    // Tan haze wash.
+    ctx.fillStyle = 'rgba(214,178,120,0.16)';
+    ctx.fillRect(0, 0, w, h);
+    // Visibility bubble: everything beyond ~340px from the rover fades
+    // into the storm.
+    const bubble = ctx.createRadialGradient(rp.x, rp.y, 120, rp.x, rp.y, 420);
+    bubble.addColorStop(0, 'rgba(214,178,120,0)');
+    bubble.addColorStop(0.55, 'rgba(214,178,120,0.18)');
+    bubble.addColorStop(1, 'rgba(190,150,95,0.55)');
+    ctx.fillStyle = bubble;
+    ctx.fillRect(0, 0, w, h);
+    // Gusting dust puffs drifting past the camera.
+    for (let i = 0; i < 12; i++) {
+      const px2 = ((hash(i * 13.7) * (w + 300) + stormT * (90 + i * 7)) % (w + 300)) - 150;
+      const py2 = hash(i * 17.3) * h;
+      const pr = 40 + hash(i * 19.1) * 70;
+      const puff = ctx.createRadialGradient(px2, py2, 0, px2, py2, pr);
+      puff.addColorStop(0, 'rgba(226,196,150,0.20)');
+      puff.addColorStop(1, 'rgba(226,196,150,0)');
+      ctx.fillStyle = puff;
+      ctx.beginPath();
+      ctx.arc(px2, py2, pr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 }
 
 // Radial vignette: darkens the frame edges so the eye stays on the action
